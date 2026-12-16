@@ -12,6 +12,7 @@ from time import perf_counter
 import cv2 as cv
 import numpy as np
 
+from loss_budget import bounded_halo
 from transport import RayBundle
 from canal import F, H, N, W, camera, display, key
 from wear import EFFECTS, LensSurface, light_surface, pupil_mask, surface
@@ -82,16 +83,26 @@ def finite_psf(kernel,points,source):
     return offset,np.maximum(out,0)
 
 
-def shade_halo(layer,source,mono,flux):
+def shade_halo(layer,source,kernel,flux,reference_radius=None):
     # Scalar spatial response times an RGB vector is exactly rank one.
     x,y=source
-    r=mono.shape[0]//2
+    r=kernel.shape[0]//2
     a,b=max(0,int(x)-r-1),min(layer.shape[1],int(x)+r+3)
     d,e=max(0,int(y)-r-1),min(layer.shape[0],int(y)+r+3)
     if a<b and d<e:
         mat=np.float32([[1,0,x-a-r],[0,1,y-d-r]])
-        shifted=cv.warpAffine(mono,mat,(b-a,e-d))
-        layer[d:e,a:b]+=cv.transform(shifted,np.float32(flux).reshape(3,1))
+        if reference_radius is not None and reference_radius!=r:
+            # Preserve the original float32 phase before the integer crop shift.
+            R=reference_radius
+            left,top=max(0,int(x)-R-1),max(0,int(y)-R-1)
+            mat=mat.astype(float)
+            mat[0,2]=float(np.float32(x-left-R))+(left-a+R-r)
+            mat[1,2]=float(np.float32(y-top-R))+(top-d+R-r)
+        shifted=cv.warpAffine(kernel,mat,(b-a,e-d))
+        if kernel.ndim==2:
+            layer[d:e,a:b]+=cv.transform(shifted,np.float32(flux).reshape(3,1))
+        else:
+            layer[d:e,a:b]+=shifted*flux
 
 
 def integrate_core(layer,kernel,exposures,scale):
@@ -149,7 +160,12 @@ def render(args):
         mask=pupil_mask(args.dirt,args.scratches,args.seed)
         texture=surface((H,W),args.dirt,args.scratches,args.seed)
     kernel=diffraction(rotation=12,transmission=mask)
+    levels_limit=getattr(args,'halo_levels',0)
+    # d is a direction cosine in (0,1]. Bound all shutter samples at once.
+    peak=float(np.maximum(directions[2],0).sum(axis=0).max())*args.scatter
     wings=halo()
+    original_radius=len(wings)//2
+    wings,loss,hard=bounded_halo(wings,peak,levels_limit)
     if args.transport:
         wings=wings[:,:,0].copy()
     y,x=np.mgrid[:H,:W].astype('f')
@@ -200,8 +216,7 @@ def render(args):
                     pos,core=finite_psf(kernel,points,source)
                     illuminate(plate,pos,core,1-args.scatter)
                 if args.scatter:
-                    shade=shade_halo if args.transport else illuminate
-                    shade(plate,source,wings,total*args.scatter)
+                    shade_halo(plate,source,wings,total*args.scatter,original_radius)
                 j=min(max(0,int(t//args.key_step)),len(keys)-2)
                 f=np.clip((t-keys[j])/(keys[j+1]-keys[j]),0,1)
                 if args.fast:
@@ -245,6 +260,7 @@ def render(args):
         if p.wait():
             raise RuntimeError('Encoding failed')
     print(json.dumps(dict(samples=args.samples,frames=N,setup_s=ready-start,
+        halo_radius=len(wings)//2,hard_radius=hard,linear_loss_bound=loss,
         render_s=perf_counter()-ready,max_flux_step=float(np.max(np.abs(np.diff(flux)))/np.mean(flux)),
         solar_texels=len(directions[0]),incident_rgb=directions[2].sum(axis=0).tolist())))
 
@@ -255,6 +271,8 @@ if __name__=='__main__':
     parser.add_argument('output')
     parser.add_argument('--cache',help='Directory for reusable ghost layers')
     parser.add_argument('--fast',action='store_true',help='Interpolate projection on a four-pixel grid')
+    parser.add_argument('--halo-levels',type=int,default=0,
+                        help='Allowed halo loss in 8-bit display levels before surface effects (0..254)')
     parser.add_argument('--scatter',type=float,default=.025)
     parser.add_argument('--gain',type=float,default=30.)
     parser.add_argument('--samples',type=int,default=4)
@@ -268,6 +286,8 @@ if __name__=='__main__':
     parser.add_argument('--transport',action='store_true',help='Reuse ray derivatives and group solar footprints')
     parser.add_argument('--key-step',type=int,default=6,help='Ghost tracing interval in frames')
     args=parser.parse_args()
+    if not 0<=args.halo_levels<255:
+        parser.error('Halo levels must be in [0,254]')
     if not 1<=args.key_step<N:
         parser.error('Invalid ghost interval')
     if not all(0<=getattr(args,e)<=1 for e in EFFECTS):

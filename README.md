@@ -4,7 +4,7 @@
 
 **新作（各5秒）**　[夏の木漏れ日](examples/Forest.mp4) · [雨上がりの路地](examples/Tokyo.mp4) · [生成背景の撮影方法とHDR高速化の実測](docs/fast.md)
 
-[光学計算の削減と精度検証](docs/math.md) · [連続フレームの高速化と近似の限界](docs/transport.md)
+[光学計算の削減と精度検証](docs/math.md) · [連続フレームの高速化と近似の限界](docs/transport.md) · [許容損失から計算範囲を決める証明](docs/loss.md)
 
 [![ベネチアの運河と逆光](examples/venice.jpg)](examples/Venice.mp4)
 

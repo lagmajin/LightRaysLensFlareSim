@@ -1,0 +1,93 @@
+{
+  "0": {
+    "samples": 4,
+    "frames": 150,
+    "setup_s": 1.568021155999304,
+    "halo_radius": 300,
+    "hard_radius": 300,
+    "linear_loss_bound": 0.0,
+    "render_s": 13.763081876000797,
+    "max_flux_step": 0.008272252244085095,
+    "solar_texels": 99,
+    "incident_rgb": [
+      935382.2987642572,
+      764732.6826893915,
+      461856.297839176
+    ]
+  },
+  "8": {
+    "samples": 4,
+    "frames": 150,
+    "setup_s": 1.03018465400055,
+    "halo_radius": 300,
+    "hard_radius": 278,
+    "linear_loss_bound": 0.0,
+    "render_s": 13.19454777899955,
+    "max_flux_step": 0.008272252244085095,
+    "solar_texels": 99,
+    "incident_rgb": [
+      935382.2987642572,
+      764732.6826893915,
+      461856.297839176
+    ],
+    "rmse": 0.0,
+    "peak": 0,
+    "worst_frame": 0,
+    "worst_rmse": 0.0,
+    "step_rmse": 0.0,
+    "fraction_changed": 0.0,
+    "min_signed": 0,
+    "max_signed": 0,
+    "peak_step": 0
+  },
+  "16": {
+    "samples": 4,
+    "frames": 150,
+    "setup_s": 0.9687159830009477,
+    "halo_radius": 183,
+    "hard_radius": 157,
+    "linear_loss_bound": 0.0020615683545399874,
+    "render_s": 11.91984691199832,
+    "max_flux_step": 0.008272252244085095,
+    "solar_texels": 99,
+    "incident_rgb": [
+      935382.2987642572,
+      764732.6826893915,
+      461856.297839176
+    ],
+    "rmse": 0.1780123115376712,
+    "peak": 2,
+    "worst_frame": 84,
+    "worst_rmse": 0.21166927917120132,
+    "step_rmse": 0.22563351010160018,
+    "fraction_changed": 0.03168810013717421,
+    "min_signed": 0,
+    "max_signed": 2,
+    "peak_step": 2
+  },
+  "32": {
+    "samples": 4,
+    "frames": 150,
+    "setup_s": 0.9599900709999929,
+    "halo_radius": 102,
+    "hard_radius": 88,
+    "linear_loss_bound": 0.009854033377149272,
+    "render_s": 11.56109543599996,
+    "max_flux_step": 0.008272252244085095,
+    "solar_texels": 99,
+    "incident_rgb": [
+      935382.2987642572,
+      764732.6826893915,
+      461856.297839176
+    ],
+    "rmse": 0.22800406555468483,
+    "peak": 3,
+    "worst_frame": 89,
+    "worst_rmse": 0.27113705666681265,
+    "step_rmse": 0.2665191340895818,
+    "fraction_changed": 0.05124758659122085,
+    "min_signed": 0,
+    "max_signed": 3,
+    "peak_step": 3
+  }
+}

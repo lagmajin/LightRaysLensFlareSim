@@ -95,7 +95,34 @@ def branches():
 BRANCHES = branches()
 
 
-def trace(slope, pair, nm, count, fstop, blades, rotation, coating, *, _cache=None):
+def film_reflectance(ci, ni, nt, nm, thickness, index=1.38):
+    """Unpolarized Airy reflectance of one lossless film, lengths in nm.
+
+    The film index must lie between air and glass. These interfaces
+    therefore have propagating film modes whenever the exit ray exists.
+    """
+    if not min(ni,nt) <= index <= max(ni,nt):
+        raise ValueError('Film index must lie between the two medium indices')
+    transverse2 = ni**2 * (1-ci**2)
+    # Total reflection is known before evaluating the interface fractions.
+    tir = transverse2>=nt**2
+    transverse2 = np.where(tir,0.,transverse2)
+    cf = np.sqrt(np.maximum(0.,1-transverse2/index**2))
+    ct = np.sqrt(np.maximum(0.,1-transverse2/nt**2))
+    phase = np.cos(4*np.pi*index*thickness*cf/nm)
+
+    def power(a,b):
+        cross = 2*a*b*phase
+        return (a*a+b*b+cross)/(1+(a*b)**2+cross)
+
+    s = power((ni*ci-index*cf)/(ni*ci+index*cf),
+              (index*cf-nt*ct)/(index*cf+nt*ct))
+    p = power((index*ci-ni*cf)/(index*ci+ni*cf),
+              (nt*cf-index*ct)/(nt*cf+index*ct))
+    return np.where(tir,1.,np.clip((s+p)*.5,0,1))
+
+
+def trace(slope, pair, nm, count, fstop, blades, rotation, coating, *, film_nm=None, _cache=None):
     """Trace rays sampled on the front tangent plane. Return sensor hits and power."""
     x,y = samples(count)
     dx,dy,dz = np.array([*slope,1.])/np.sqrt(1+np.dot(slope,slope))
@@ -147,7 +174,10 @@ def trace(slope, pair, nm, count, fstop, blades, rotation, coating, *, _cache=No
         ratio = ni/nt
         k = 1-ratio**2*(1-ci**2)
         ct = np.sqrt(np.maximum(k,0))
-        reflectance = np.where(k<=0,1.,coating*fresnel(ci,ct,ni,nt))
+        if film_nm is None:
+            reflectance = np.where(k<=0,1.,coating*fresnel(ci,ct,ni,nt))
+        else:
+            reflectance = film_reflectance(ci,ni,nt,nm,film_nm)
         if reflect:
             forward = not forward
             scale, shift = 1., 2*ci
@@ -163,7 +193,7 @@ def trace(slope, pair, nm, count, fstop, blades, rotation, coating, *, _cache=No
 
 
 def ghost_layer(shape, source, *, count, bands, fstop, blades, rotation,
-                coating=.65, sensor_width=36., blur=1.35):
+                coating=.65, film_nm=None, sensor_width=36., blur=1.35):
     """Irradiance per unit flux through the nominal on-axis entrance pupil.
 
     Project the nominal 36 mm format onto the output, equivalent to a
@@ -180,7 +210,7 @@ def ghost_layer(shape, source, *, count, bands, fstop, blades, rotation,
         image = np.zeros((h,w))
         cache = {}
         for pair in PAIRS:
-            x,y,power = trace(slope,pair,nm,count,fstop,blades,rotation,coating,_cache=cache)
+            x,y,power = trace(slope,pair,nm,count,fstop,blades,rotation,coating,film_nm=film_nm,_cache=cache)
             if not power.size:
                 continue
             u,v = x*scale+w/2,y*scale+h/2

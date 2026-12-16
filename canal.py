@@ -26,10 +26,10 @@ def camera(i,latitude):
 
 
 def key(job):
-    i,latitude = job
+    i,latitude,film = job
     pos = camera(i,latitude)[2]
     # Retain the triplet's reference field mapping for an illustrative ghost pass.
-    layer=ghost_layer((H,W),pos,count=98304,bands=9,fstop=11,blades=7,rotation=12)
+    layer=ghost_layer((H,W),pos,count=98304,bands=9,fstop=11,blades=7,rotation=12,film_nm=film)
     return cv.GaussianBlur(layer,(0,0),7,borderType=cv.BORDER_CONSTANT)
 
 
@@ -42,14 +42,19 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('hdr')
     parser.add_argument('output')
+    parser.add_argument('--film-nm',type=float,help='Compare bare glass to one film of this thickness in nm')
     args=parser.parse_args()
+    if args.film_nm is not None and not 0 <= args.film_nm <= 1000:
+        parser.error('Film thickness must be in [0,1000] nm')
     hdr=cv.imread(args.hdr,cv.IMREAD_UNCHANGED)[:,:,::-1].copy()
     h,w=hdr.shape[:2]
     sy,sx=np.unravel_index(hdr.max(axis=2).argmax(),(h,w))
     latitude=(.5-(sy+.5)/h)*np.pi
     keys=list(range(0,N,6))+[N-1]
     with ProcessPoolExecutor(4) as pool:
-        layers=list(pool.map(key,[(i,latitude) for i in keys]))
+        layers=list(pool.map(key,[(i,latitude,args.film_nm) for i in keys]))
+        if args.film_nm is not None:
+            bare=list(pool.map(key,[(i,latitude,0.) for i in keys]))
     kernel=diffraction(rotation=12)
     y,x=np.mgrid[:H,:W].astype('f')
     u,v=(x-W/2)/F,(H/2-y)/F
@@ -69,13 +74,17 @@ def main():
             f=(i-keys[j])/(keys[j+1]-keys[j])
             light=cv.addWeighted(layers[j],1-f,layers[j+1],f,0)
             strength=depth**3
-            light*=np.float32([1.,.73,.42])*8e6*strength
+            gain=np.float32([1.,.73,.42])*8e6*strength
+            light*=gain
             dx,dy=x-source[0],y-source[1]
             r=np.hypot(dx,dy)
             veil=.095*np.exp(-r/200)+.6*np.exp(-r/38)
-            light+=veil[:,:,None]*np.float32([1.,.72,.39])*strength
-            illuminate(light,source,kernel,np.float32([1.,.94,.78])*strength*2e6)
-            p.stdin.write(np.hstack((left,display(plate+light))))
+            common=veil[:,:,None]*np.float32([1.,.72,.39])*strength
+            illuminate(common,source,kernel,np.float32([1.,.94,.78])*strength*2e6)
+            if args.film_nm is not None:
+                untreated=cv.addWeighted(bare[j],1-f,bare[j+1],f,0)
+                left=display(plate+common+untreated*gain)
+            p.stdin.write(np.hstack((left,display(plate+common+light))))
         p.stdin.close()
         if p.wait():
             raise RuntimeError('Encoding failed')

@@ -103,3 +103,32 @@ class PathConsistency(unittest.TestCase):
                 for a,b in zip(serial,shared):
                     np.testing.assert_array_equal(a,b)
             self.assertGreater(len(cache),0)
+
+
+class ThinFilmTests(unittest.TestCase):
+    def test_zero_thickness(self):
+        from lens import film_reflectance
+        ci = np.linspace(.01,1.,100)
+        ct = np.sqrt(1-(1-ci**2)/1.52**2)
+        np.testing.assert_allclose(film_reflectance(ci,1.,1.52,550,0),
+                                   fresnel(ci,ct,1.,1.52),atol=1e-12)
+
+    def test_quarter_wave(self):
+        from lens import film_reflectance
+        index = np.sqrt(1.52)
+        self.assertAlmostEqual(float(film_reflectance(1.,1.,1.52,550,550/(4*index),index)),0.)
+
+    def test_reverse_and_total_reflection(self):
+        from lens import film_reflectance
+        ci = np.linspace(.1,1.,100)
+        ct = np.sqrt(1-(1-ci**2)/1.52**2)
+        np.testing.assert_allclose(film_reflectance(ci,1.,1.52,500,100),
+                                   film_reflectance(ct,1.52,1.,500,100),atol=1e-12)
+        self.assertEqual(film_reflectance(.3,1.52,1.,500,100),1.)
+
+    def test_ray_power(self):
+        options = dict(count=4096,bands=3,fstop=11,blades=7,rotation=12)
+        args = (108,192),(96,54)
+        bare = ghost_layer(*args,coating=1,**options)
+        np.testing.assert_allclose(bare,ghost_layer(*args,film_nm=0,**options),rtol=1e-5)
+        self.assertLess(ghost_layer(*args,film_nm=100,**options).sum(),bare.sum())

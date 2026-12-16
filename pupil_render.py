@@ -11,10 +11,10 @@ from rack_focus import NEAR,FAR
 
 @lru_cache(maxsize=1)
 def _plane():
-    fn=ct.CDLL(str(Path(__file__).with_name('pupil_native.so'))).plane
+    fn=ct.CDLL(str(Path(__file__).with_name('pupil_native.so'))).pupil_plane
     fn.restype=ct.c_int
     fn.argtypes=([ct.c_void_p]*3+[ct.c_int]*4+[ct.c_double]*2+
-                 [ct.c_void_p,ct.c_int,ct.c_double,ct.c_int])
+                 [ct.c_void_p,ct.c_int,ct.c_double,ct.c_int,ct.c_int])
     return fn
 
 
@@ -28,7 +28,7 @@ class RayScene:
         self.fg=np.ascontiguousarray(post.transpose(2,0,1),'f')
         self.pad=pad
 
-    def integrate(self,table,center,clip=.62,threads=3):
+    def integrate(self,table,center,clip=.62,threads=3,vectorize=True):
         rays=np.ascontiguousarray(table,'d')
         if rays.ndim==2:
             rays=rays[None,:,:]
@@ -41,15 +41,15 @@ class RayScene:
             table_c=rays[c if len(rays)==3 else 0]
             code=_plane()(self.bg[c].ctypes.data,self.fg[c].ctypes.data,out[c].ctypes.data,
                           w,h,self.pad,self.fg.shape[2]-3,center,-(center-w/2)*NEAR/FAR,
-                          table_c.ctypes.data,len(table_c),clip,threads)
+                          table_c.ctypes.data,len(table_c),clip,threads,int(vectorize))
             if code:
                 raise ValueError(f'Invalid ray geometry or empty pupil ({code})')
         return out.transpose(1,2,0).copy()
 
     def linear(self,focus,center,lens=Prescription(),count=2048,blades=0,rotation=12.,
-               fstop=1.2,clip=.62,threads=3):
+               fstop=1.2,clip=.62,threads=3,vectorize=True):
         points=pupil(count,blades,rotation)
         channels=(0,1,2) if lens.axial else (1,)
         rays=np.stack([np.column_stack((points,*lens.rays(points,focus,fstop,c)))
                        for c in channels])
-        return self.integrate(rays,center,clip,threads)
+        return self.integrate(rays,center,clip,threads,vectorize)

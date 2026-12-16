@@ -27,7 +27,7 @@ static inline float sample(const float *p,int k,int stride,Shift s) {
     return a+s.fy*(b-a);
 }
 
-static inline void span(float *restrict out,const float *restrict p,int stride,
+static inline __attribute__((always_inline)) void span(float *restrict out,const float *restrict p,int stride,
                         Shift s,int start,int end) {
     #pragma omp simd
     for(int x=start;x<end;x++)
@@ -43,11 +43,82 @@ static inline void edge_pixel(float *out,int x,const float *bg,const float *fg,
            +(1.f-alpha)*sample(bg,x+r->back.dx,bw,r->back);
 }
 
+// Specialize the complete scanline so that there is no indirect call
+// in the per-ray or per-pixel loop. No ISA requirement for the baseline.
+#if (defined(__x86_64__) || defined(__i386__)) && defined(__GNUC__)
+#define HAS_X86_TARGET 1
+#else
+#define HAS_X86_TARGET 0
+#endif
+
+int pupil_avx2(void) {
+#if HAS_X86_TARGET
+    return !!__builtin_cpu_supports("avx2");
+#else
+    return 0;
+#endif
+}
+
+#define ROW_PARAMS const float *bg,const float *fg,float *out,int w,int h,int y, \
+    int bw,int fw,int post,const Ray *rays,int count,double clip
+#define ROW_ARGS bg,fg,out,w,h,y,bw,fw,post,rays,count,clip
+
+static inline __attribute__((always_inline)) int render_row(ROW_PARAMS) {
+    int empty=0;
+    int hits[8193]={0};
+    for(int x=0;x<w;x++)out[x]=0;
+    double v=clip*(2*y+1-h)/w;
+    for(int i=0;i<count;i++) {
+        const Ray *r=rays+i;
+        int start=0,end=w;
+        if(clip>0) {
+            double dv=v-r->v;
+            double z=1.12*1.12-dv*dv;
+            if(z<=0)continue;
+            double d=sqrt(z),scale=.5*w/clip;
+            double lo=(r->u-d)*scale+.5*(w-1);
+            double hi=(r->u+d)*scale+.5*(w-1);
+            if(lo>w-1||hi<0)continue;
+            if(lo>0)start=(int)ceil(lo);
+            if(hi<w-1)end=(int)floor(hi)+1;
+            if(start>=end)continue;
+        }
+        hits[start]++;
+        hits[end]--;
+        const float *b=bg+(y+r->back.dy)*bw;
+        const float *f=fg+(y+r->front.dy)*fw;
+        int l=r->left,rt=l+post;
+        span(out,b,bw,r->back,start,smaller(end,l));
+        span(out,f,fw,r->front,larger(start,l+1),smaller(end,rt));
+        span(out,b,bw,r->back,larger(start,rt+1),end);
+        if(start<=l&&l<end)edge_pixel(out,l,b,f,bw,fw,r,r->edge);
+        if(start<=rt&&rt<end)edge_pixel(out,rt,b,f,bw,fw,r,1.f-r->edge);
+    }
+    int n=0;
+    for(int x=0;x<w;x++){
+        n+=hits[x];
+        if(n)out[x]/=n;
+        else empty=1;
+    }
+    return empty;
+}
+
+static int baseline(ROW_PARAMS) {
+    return render_row(ROW_ARGS);
+}
+
+#if HAS_X86_TARGET
+__attribute__((target("avx2")))
+static int wide(ROW_PARAMS) {
+    return render_row(ROW_ARGS);
+}
+#endif
+
 // Each row of the ray table contains pupil x,y and signed image offsets
 // (far x,y, near x,y). The Python binding supplies contiguous planar buffers.
-int plane(const float *bg,const float *fg,float *dst,int w,int h,int pad,
+int pupil_plane(const float *bg,const float *fg,float *dst,int w,int h,int pad,
           int post,double center,double backshift,const double *data,
-          int count,double clip,int threads) {
+          int count,double clip,int threads,int vectorize) {
     if(w<1||w>8192||h<1||h>8192||pad<2||pad>1024||post<2||post>8192||
        !(center>=-w&&center<=2*w)||!(fabs(backshift)<pad)||
        !(clip>=0&&clip<=1)||count<1||count>1048576||threads<1||threads>64)
@@ -67,44 +138,16 @@ int plane(const float *bg,const float *fg,float *dst,int w,int h,int pad,
                       shift(1-left,pad+a[5]),l,l-left+.5};
     }
     int bw=w+2*pad,fw=post+3,empty=0;
+    int (*scan)(ROW_PARAMS)=baseline;
+#if HAS_X86_TARGET
+    if(vectorize && pupil_avx2())scan=wide;
+#else
+    (void)vectorize;
+#endif
     #pragma omp parallel for schedule(static) num_threads(threads) reduction(|:empty)
     for(int y=0;y<h;y++) {
         float *out=dst+y*w;
-        int hits[8193]={0};
-        for(int x=0;x<w;x++)out[x]=0;
-        double v=clip*(2*y+1-h)/w;
-        for(int i=0;i<count;i++) {
-            const Ray *r=rays+i;
-            int start=0,end=w;
-            if(clip>0) {
-                double dv=v-r->v;
-                double z=1.12*1.12-dv*dv;
-                if(z<=0)continue;
-                double d=sqrt(z),scale=.5*w/clip;
-                double lo=(r->u-d)*scale+.5*(w-1);
-                double hi=(r->u+d)*scale+.5*(w-1);
-                if(lo>w-1||hi<0)continue;
-                if(lo>0)start=(int)ceil(lo);
-                if(hi<w-1)end=(int)floor(hi)+1;
-                if(start>=end)continue;
-            }
-            hits[start]++;
-            hits[end]--;
-            const float *b=bg+(y+r->back.dy)*bw;
-            const float *f=fg+(y+r->front.dy)*fw;
-            int l=r->left,rt=l+post;
-            span(out,b,bw,r->back,start,smaller(end,l));
-            span(out,f,fw,r->front,larger(start,l+1),smaller(end,rt));
-            span(out,b,bw,r->back,larger(start,rt+1),end);
-            if(start<=l&&l<end)edge_pixel(out,l,b,f,bw,fw,r,r->edge);
-            if(start<=rt&&rt<end)edge_pixel(out,rt,b,f,bw,fw,r,1.f-r->edge);
-        }
-        int n=0;
-        for(int x=0;x<w;x++){
-            n+=hits[x];
-            if(n)out[x]/=n;
-            else empty=1;
-        }
+        empty|=scan(ROW_ARGS);
     }
     free(rays);
     return empty?4:0;

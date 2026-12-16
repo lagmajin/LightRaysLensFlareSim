@@ -58,6 +58,13 @@ class RenderTests(unittest.TestCase):
             want=reference(self.bg,self.fg,50,13.,data,.62)
             np.testing.assert_allclose(actual[:,:,c],want[:,:,c],atol=2e-6)
 
+    def test_vectorization(self):
+        for focus in (NEAR,.77,FAR):
+            args=(focus,10.25,Prescription(780,-210,.33,5),613)
+            base=self.scene.linear(*args,vectorize=False,threads=1)
+            wide=self.scene.linear(*args,vectorize=True,threads=3)
+            np.testing.assert_array_equal(base,wide)
+
     def test_bad_inputs(self):
         for x in (np.nan,500.,-500.):
             with self.assertRaises(ValueError):

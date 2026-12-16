@@ -13,6 +13,7 @@ import cv2 as cv
 import numpy as np
 
 from loss_budget import bounded_halo
+import ghost_modes
 from pyramid import GhostPyramid
 from transport import RayBundle
 from canal import F, H, N, W, camera, display, key
@@ -145,6 +146,13 @@ def render(args):
     compare=args.compare_surface
     lens=LensSurface((H,W),args.seed) if compare or any(levels) else None
     bare=None
+    mode=getattr(args,'ghost_mode','full')
+    if mode!='full' and (not args.fast or compare or args.peeling or getattr(args,'effect_levels',0)):
+        raise ValueError('Ghost modes need --fast without peeling, surface comparison or joint budget')
+    spatial=mode in ('haar','dct')
+    anchors=list(range(len(keys)))
+    if mode in ('linear','motion'):
+        anchors=anchors[:-1:2]+[len(keys)-1]
     folder=None
     if args.cache:
         digest=hashlib.sha256(repr((float(latitude),W,H,N,F,np.__version__,cv.__version__)).encode())
@@ -153,9 +161,15 @@ def render(args):
         folder=Path(args.cache)/digest.hexdigest()
         folder.mkdir(parents=True,exist_ok=True)
     with ProcessPoolExecutor(4) as pool:
-        layers=list(pool.map(cached_key,[((i,latitude,100.),folder) for i in keys]))
+        layers=list(pool.map(cached_key,[((keys[i],latitude,100.),folder) for i in anchors]))
         if compare or args.peeling:
             bare=list(pool.map(cached_key,[((i,latitude,0.),folder) for i in keys]))
+    transform_start=perf_counter()
+    if spatial:
+        layers=[ghost_modes.compress(a,mode) for a in layers]
+    elif mode in ('linear','motion'):
+        layers=ghost_modes.reconstruct(keys,anchors,layers,mode)
+    transform_s=perf_counter()-transform_start
     texture=mask=None
     if args.dirt or args.scratches:
         mask=pupil_mask(args.dirt,args.scratches,args.seed)
@@ -246,6 +260,9 @@ def render(args):
                 acc+=plate
             if exposures:
                 integrate_core(acc,kernel,exposures,1-args.scatter)
+            if spatial:
+                ghost_modes.compose(acc,weights,layers,mode)
+                weights.clear()
             if plan and plan.factor>1:
                 plan.add(acc,weights)
                 weights.clear()
@@ -275,7 +292,8 @@ def render(args):
         if p.wait():
             raise RuntimeError('Encoding failed')
     print(json.dumps(dict(samples=args.samples,frames=N,setup_s=ready-start,
-        ghost_scale=plan.factor if plan else 1,ghost_levels=plan.g if plan else 0,
+        mode=mode,traced_keys=len(anchors),transform_s=transform_s,
+        ghost_scale=plan.factor if plan else (4 if spatial else 1),ghost_levels=plan.g if plan else 0,
         detail_fraction=plan.fraction if plan else 0,
         halo_radius=len(wings)//2,hard_radius=hard,linear_loss_bound=loss,
         render_s=perf_counter()-ready,max_flux_step=float(np.max(np.abs(np.diff(flux)))/np.mean(flux)),
@@ -303,6 +321,8 @@ if __name__=='__main__':
         parser.add_argument('--'+name,type=float,default=0.)
     parser.add_argument('--compare-surface',action='store_true')
     parser.add_argument('--transport',action='store_true',help='Reuse ray derivatives and group solar footprints')
+    parser.add_argument('--ghost-mode',choices=['full','haar','dct','linear','motion'],default='full',
+                        help='Experimental ghost approximation (requires --fast for non-full modes)')
     parser.add_argument('--key-step',type=int,default=6,help='Ghost tracing interval in frames')
     args=parser.parse_args()
     if not 0<=args.halo_levels<255:

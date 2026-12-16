@@ -159,3 +159,33 @@ void develop_vector(uint8_t *out,const float *src,const uint32_t *packed,const f
 #else
 int has_avx2(void) { return 0; }
 #endif
+
+// Centered cubic interpolation plus optional positively homogeneous ReLU residual.
+#if defined(__x86_64__) && defined(__GNUC__)
+__attribute__((target("avx2")))
+void midpoint8(float *out,const float *a,const float *b,const float *c,const float *d,
+               const float *weights,int n) {
+    int i=0;
+    __m256 zero=_mm256_setzero_ps();
+    for (;i<=n-8;i+=8) {
+        __m256 left=_mm256_loadu_ps(b+i), right=_mm256_loadu_ps(c+i);
+        __m256 x=_mm256_sub_ps(_mm256_loadu_ps(a+i),left);
+        __m256 y=_mm256_sub_ps(right,left);
+        __m256 z=_mm256_sub_ps(_mm256_loadu_ps(d+i),right);
+        __m256 base=_mm256_sub_ps(_mm256_mul_ps(_mm256_add_ps(left,right),_mm256_set1_ps(.5f)),
+                                  _mm256_mul_ps(_mm256_add_ps(x,z),_mm256_set1_ps(.0625f)));
+        __m256 residual=zero;
+        if (weights) {
+            for(int j=0;j<8;j++) {
+                __m256 h=_mm256_add_ps(_mm256_mul_ps(x,_mm256_set1_ps(weights[j])),
+                                       _mm256_mul_ps(y,_mm256_set1_ps(weights[j+8])));
+                h=_mm256_add_ps(h,_mm256_mul_ps(z,_mm256_set1_ps(weights[j+16])));
+                residual=_mm256_add_ps(residual,_mm256_mul_ps(_mm256_max_ps(h,zero),
+                                                           _mm256_set1_ps(weights[j+24])));
+            }
+        }
+        _mm256_storeu_ps(out+i,_mm256_max_ps(zero,_mm256_add_ps(base,residual)));
+    }
+    // Python sends only whole eight-lane blocks.
+}
+#endif

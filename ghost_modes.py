@@ -1,4 +1,5 @@
 """Optional lossy ghost passes. All operate on linear RGB."""
+from residual import midpoint
 import cv2 as cv
 import numpy as np
 
@@ -60,5 +61,12 @@ def reconstruct(keys,anchors,layers,mode):
         result.append(a)
         for i in range(left+1,right):
             t=(keys[i]-keys[left])/(keys[right]-keys[left])
-            result.append(motion(a,b,t) if mode=='motion' else cv.addWeighted(a,1-t,b,t,0))
+            if mode=='motion':
+                result.append(motion(a,b,t))
+            elif (mode in ('cubic','residual') and j>0 and j+2<len(anchors)
+                  and t==.5 and keys[anchors[j-1]]+keys[right]==2*keys[left]
+                  and keys[left]+keys[anchors[j+2]]==2*keys[right]):
+                result.append(midpoint(layers[j-1],a,b,layers[j+2],mode=='residual'))
+            else:
+                result.append(cv.addWeighted(a,1-t,b,t,0))
     return result+[layers[-1]]

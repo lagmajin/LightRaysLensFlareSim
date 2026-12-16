@@ -151,7 +151,7 @@ def render(args, capture=None, basis=None):
         raise ValueError('Ghost modes need --fast without peeling, surface comparison or joint budget')
     spatial=mode in ('haar','dct')
     anchors=list(range(len(keys)))
-    if mode in ('linear','motion'):
+    if mode in ('linear','motion','cubic','residual'):
         anchors=anchors[:-1:2]+[len(keys)-1]
     folder=None
     if args.cache:
@@ -167,7 +167,7 @@ def render(args, capture=None, basis=None):
     transform_start=perf_counter()
     if spatial:
         layers=[ghost_modes.compress(a,mode) for a in layers]
-    elif mode in ('linear','motion'):
+    elif mode in ('linear','motion','cubic','residual'):
         layers=ghost_modes.reconstruct(keys,anchors,layers,mode)
     transform_s=perf_counter()-transform_start
     texture=mask=None
@@ -377,7 +377,7 @@ if __name__=='__main__':
     parser.add_argument('--fusion',choices=['off','full','pair'],default='off',
                         help='Fused CPU projection and tone mapping (make fused_hdr.so)')
     parser.add_argument('--threads',type=int,default=3,help='OpenMP workers for fusion')
-    parser.add_argument('--ghost-mode',choices=['full','haar','dct','linear','motion'],default='full',
+    parser.add_argument('--ghost-mode',choices=['full','haar','dct','linear','motion','cubic','residual'],default='full',
                         help='Experimental ghost approximation (requires --fast for non-full modes)')
     parser.add_argument('--key-step',type=int,default=6,help='Ghost tracing interval in frames')
     args=parser.parse_args()

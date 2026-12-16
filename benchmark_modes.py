@@ -11,11 +11,12 @@ from benchmark_sequence import compare
 import sunlight as s
 
 
-def measure(hdr,root):
+def measure(hdr,root,interpolation=False):
     root.mkdir(parents=True,exist_ok=False)
     display=s.display
     results={}
-    for mode in ('full','linear','motion','haar','dct'):
+    modes=('full','linear','cubic','residual') if interpolation else ('full','linear','motion','haar','dct')
+    for mode in modes:
         tag=mode if mode!='full' else 'ref'
         output=str(root/f'check-{tag}.mp4')
         settings=argparse.Namespace(hdr=hdr,output=output,fast=True,transport=True,
@@ -41,6 +42,7 @@ def measure(hdr,root):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
+    parser.add_argument('--interpolation',action='store_true')
     parser.add_argument('hdr')
     parser.add_argument('root',type=Path)
     print(json.dumps(measure(**vars(parser.parse_args())),indent=2))

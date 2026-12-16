@@ -46,3 +46,13 @@ class OrderingTest(unittest.TestCase):
 
         jobs = ((i,) for i in range(12))
         self.assertEqual(list(ordered_frames(jobs, process, 2)), list(range(12)))
+
+
+class StarburstTest(unittest.TestCase):
+    def test_windowed_psf(self):
+        from starburst import soften_boundary
+        kernel=soften_boundary(diffraction(8,16,3,12,wavelengths=[550]))
+        np.testing.assert_allclose(kernel.sum((0,1),dtype=float),1,atol=1e-6)
+        self.assertFalse(kernel[[0,-1]].any())
+        self.assertFalse(kernel[:,[0,-1]].any())
+        self.assertTrue(np.all(kernel>=0))

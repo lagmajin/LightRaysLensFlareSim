@@ -57,3 +57,11 @@ class PupilTests(unittest.TestCase):
             dx=1e-6
             slope=(path(rho+dx)-path(rho-dx))/(2*dx)
             np.testing.assert_allclose(lens.error(p,f)*rho,2*f*slope/(PITCH*1e6),atol=1e-8)
+
+    def test_chart_energy_and_sign(self):
+        from bokeh_chart import spot
+        points=pupil(32768)
+        near=spot(points,Prescription(1200),-30)
+        far=spot(points,Prescription(-1200),30)
+        np.testing.assert_allclose(near.sum((0,1),dtype='d'),16,rtol=1e-5)
+        np.testing.assert_allclose(near,far[::-1,::-1],atol=1e-8)

@@ -55,3 +55,16 @@ class RenderTests(unittest.TestCase):
                 self.scene.integrate([[0.,0.,0.,0.,0.,x]],18.)
         with self.assertRaises(ValueError):
             self.scene.integrate(np.zeros((13,5)),0.)
+
+
+class MetricTests(unittest.TestCase):
+    def test_summary(self):
+        from benchmark_pupil import summary
+        rows=[dict(index=i,reference_ms=2.,mode=dict(ms=1.,mae=i,maximum=i+2,
+              over2=.5,delta=1. if i else None)) for i in range(3)]
+        result=summary(rows)
+        self.assertEqual(result['mode']['peak_frame'],2)
+        self.assertEqual(result['mode']['mae'],1.)
+        self.assertEqual(result['mode']['delta'],1.)
+        with self.assertRaises(ValueError):
+            summary(rows[1:])

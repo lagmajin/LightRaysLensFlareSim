@@ -1,0 +1,8 @@
+{"stride": 2, "method": "linear", "keys": 76, "frames": 150, "relative_rms": 0.00928593934757723, "peak_relative_rms": 0.01796326668815043, "peak_frame": 125, "relative_delta_rms": 0.6417410605039559}
+{"stride": 2, "method": "cubic", "keys": 76, "frames": 150, "relative_rms": 0.009529885667601731, "peak_relative_rms": 0.018513741841062817, "peak_frame": 125, "relative_delta_rms": 0.6585999225165968}
+{"stride": 4, "method": "linear", "keys": 39, "frames": 150, "relative_rms": 0.014134264546682868, "peak_relative_rms": 0.021670016568705507, "peak_frame": 146, "relative_delta_rms": 0.77642265925601}
+{"stride": 4, "method": "cubic", "keys": 39, "frames": 150, "relative_rms": 0.014495501559203323, "peak_relative_rms": 0.02259374096170283, "peak_frame": 146, "relative_delta_rms": 0.7914690319503855}
+{"stride": 8, "method": "linear", "keys": 20, "frames": 150, "relative_rms": 0.018549020300804776, "peak_relative_rms": 0.024505006213257012, "peak_frame": 61, "relative_delta_rms": 0.8235017134146094}
+{"stride": 8, "method": "cubic", "keys": 20, "frames": 150, "relative_rms": 0.01772622464329847, "peak_relative_rms": 0.022711984770227758, "peak_frame": 84, "relative_delta_rms": 0.8222572344316971}
+{"stride": 16, "method": "linear", "keys": 11, "frames": 150, "relative_rms": 0.03331822344200198, "peak_relative_rms": 0.053573751208156314, "peak_frame": 40, "relative_delta_rms": 0.8643463293549029}
+{"stride": 16, "method": "cubic", "keys": 11, "frames": 150, "relative_rms": 0.030424659695575625, "peak_relative_rms": 0.04840727291625589, "peak_frame": 56, "relative_delta_rms": 0.853111379041612}

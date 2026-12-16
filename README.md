@@ -1,0 +1,48 @@
+# LUMA｜レンズフレア・光芒・ボケのシミュレーション
+
+光源が動く数秒間の映像で、絞りの光芒やレンズ内の反射がどう変わるかを調べるプロジェクトです。
+
+[![ベネチアの運河と逆光](examples/venice.jpg)](examples/Venice.mp4)
+
+**[ベネチアのパン映像（5秒）](examples/Venice.mp4) · [左右比較（左が元の投影、右が合成）](examples/Venice-AB.mp4)**
+
+[Poly Haven の San Giuseppe Bridge](https://polyhaven.com/a/san_giuseppe_bridge)（CC0）を使い、仮想カメラを回転させました。太陽の方向はHDR画像の最も明るい地点から求めています。元のパノラマは静止画で、反射の強さとレンズの画角は作例向けに調整しています。
+
+## 試す
+
+リポジトリ直下で次のコマンドを実行し、ブラウザで [LUMA](http://127.0.0.1:8000/) を開いて光源をドラッグします。
+
+```sh
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+| 目的 | 実装 | 計算内容 |
+|---|---|---|
+| 光の見た目や動きを調整する | [ブラウザ版](studio.js)・[動画出力](render.py) | Canvasによる近似、時間方向の積分 |
+| 運河のショットを再現する | [canal.py](canal.py) | HDR投影、回折、反射像の補間 |
+| 実写に重ねる | [daylight.py](daylight.py) | 反射点の追跡、絞り回折、CPU並列合成 |
+| ゴーストの形と計算コストを調べる | [lens.py](lens.py)・[事前計算](bake_ghosts.py) | 球面6面のうち2回反射する15経路を追跡 |
+
+ブラウザ版とPythonの光学計算は別の実装です。[操作・再現ガイド](docs/guide.md)に素材の取得、設定、動画出力、ベンチマークの手順をまとめました。
+
+## 研究ノート
+
+![絞り羽根6枚・7枚・8枚に対する光芒の本数](examples/Apertures.png)
+
+- [論文と光学モデル、精度・速度の検証](docs/optics.md)では、本文を確認できた論文と公開実装を分けて記載しています。
+- [花の4分割比較動画](examples/Triplet-Study.mp4)では、下段の左が全コマ計算、右が4コマ間隔の線形補間です。右上は比較用にゴーストだけを400倍にしています。[基準光量版](examples/Triplet-Unit.mp4)もあります。素材は[MDNのCC0動画](https://github.com/mdn/interactive-examples/tree/main/live-examples/media/cc0-videos)です。
+- 花の軌道では150コマ中39コマを計算した場合、反射像の相対RMS誤差は1.41%でした。時間差分の相対誤差は77.64%なので、試写では補間、本番では全コマ計算を推奨します。この数値は運河の映像には適用できません。
+
+## 開発と検証
+
+Python 3.12、Chromium、FFmpeg（libx264）を使ったLinux環境で検証しています。Chromiumは実行ファイル名を `chromium` としてPATHに通してください。
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements-daylight.txt playwright
+python -m unittest test_daylight test_lens test_exposure
+python benchmark_lens.py
+```
+
+光学計算はCPUで実行します。NVENCは動画圧縮のみのオプションで、この環境ではGPU実機での動作を確認できていません。実レンズとの校正、Sapphireとの同条件比較、HDR動画出力は未実施です。

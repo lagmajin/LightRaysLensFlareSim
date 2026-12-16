@@ -80,8 +80,7 @@ MDNの[CC0動画 flower.mp4](https://github.com/mdn/interactive-examples/tree/ma
 ### 作例の読み方
 
 - [Triplet-Unit.mp4](../examples/Triplet-Unit.mp4) はゴースト倍率1。仮想光源の強さやベール、ボケなどは演出を含む。
-- [Triplet.mp4](../examples/Triplet.mp4) はゴーストのみ倍率400。見比べやすくするための設定で、実際の反射率を表していない。
-- [Triplet-Study.mp4](../examples/Triplet-Study.mp4) は左上が入力、右上が倍率400の合成。下段は左が全コマ計算、右が4コマ線形補間。下段は同じ表示カーブで反射単体を持ち上げ、主光源の明滅を掛ける前の形状を比較した。
+- [Triplet-Study.mp4](../examples/Triplet-Study.mp4) は左上が入力、右上がゴーストのみ倍率400の合成。見比べるための倍率で、実際の反射率を表していない。下段は左が全コマ計算、右が4コマ線形補間。下段は同じ表示カーブで反射単体を持ち上げ、主光源の明滅を掛ける前の形状を比較した。
 
 ### 追加検証の再現方法
 

@@ -6,3 +6,6 @@ __pycache__/
 /frames/
 
 /fused_hdr.so
+
+/.artifacts/
+*.mp4.rgb

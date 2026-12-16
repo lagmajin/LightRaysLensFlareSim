@@ -9,7 +9,7 @@ import cv2 as cv
 import numpy as np
 
 from daylight import illuminate
-from night_optics import extended_source,STYLES,aperture,reflection_field
+from night_optics import VideoField,extended_source,STYLES,aperture,reflection_field
 
 cv.setNumThreads(1)
 
@@ -104,12 +104,13 @@ class Tracker:
 
 
 class Night:
-    def __init__(self,blades=8,rotation=13.,gain=1.,threshold=236,style="custom",ghost=0.,veil=0.,finite=False):
+    def __init__(self,blades=8,rotation=13.,gain=1.,threshold=236,style="custom",ghost=0.,veil=0.,finite=False,field=None):
         self.finite=finite
         self.tracker=Tracker()
         self.gain=gain
         self.threshold=threshold
         self.blades,self.rotation,self.kernel=aperture(style,blades,rotation)
+        self.field=VideoField(style,self.blades,rotation,field) if field is not None else None
         self.ghost,self.veil=ghost,veil
         if ghost:
             from bundle_trace import library
@@ -129,7 +130,7 @@ class Night:
             light=np.zeros(frame.shape,'f')
         for t in (tracks if self.gain else ()):
             exposure=145*self.gain*t.power*min(1,t.age/4)**2
-            kernel=self.kernel
+            kernel=self.field.lookup(frame.shape[:2],t.pos) if self.field else self.kernel
             if self.finite and t.spread is not None:
                 kernel=extended_source(kernel,t.spread)
             illuminate(light,t.pos,kernel,t.tint*exposure)
@@ -173,6 +174,7 @@ if __name__=='__main__':
     parser.add_argument('source',type=Path)
     parser.add_argument('output',type=Path)
     parser.add_argument('--compare',type=Path)
+    parser.add_argument('--field',type=int,choices=(3,5,9))
     parser.add_argument('--finite',action='store_true')
     parser.add_argument('--gain',type=float,default=1.)
     parser.add_argument('--threshold',type=int,choices=range(150,256),metavar='150..255',default=236)

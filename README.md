@@ -132,3 +132,15 @@ python night_video.py input.mp4 lens.mp4 --style six --gain 2 --ghost 1 --veil .
 光芒は `--gain`、二重反射は `--ghost`、暗部を持ち上げる迷光は `--veil` で個別に調整する。後者2つは既定でゼロ。夜景処理で ray_bundle.so が必要なのは二重反射を使う場合だけ。[方式とパン時の測定](docs/night-optics.md)
 
 街灯の発光面の幅を光芒に反映するには `--finite` を加える。控えめな作例は `--style six --finite --rotation 7 --gain .85 --ghost .055 --veil .07`。既定では従来の点光源モデルを使う。
+
+### 実写HDRの夜景と位置による収差
+
+[光学モデルと4場面の再現手順](docs/night-hdr.md)に素材入手先、比較条件、精度測定をまとめた。HDRパノラマではシャッターが開いている間の光を積算してから、画面上の位置に応じた回折と収差を適用する。比較版は左が同じ光量を同心円状に平均した像、右が絞りによる光芒。
+
+```sh
+python night_hdr.py vignaioli_night_2k.hdr plaza.mp4 --compare plaza-ab.mp4 \
+  --blades 7 --rotation 2 --fstop 9 --scatter .007 --field 9 --samples 8
+python night_video.py input.mp4 output.mp4 --field 5 --finite --blades 7 --rotation 2
+```
+
+どちらも `--field 3`、`--field 5`、`--field 9` で縦横の格子数を指定できる。初回に格子点ごとの回折像を計算する。通常の動画では入力の明部から光源を推定する。省略時は従来の位置によらない回折像を使う。

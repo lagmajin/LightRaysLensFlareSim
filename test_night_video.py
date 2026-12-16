@@ -83,3 +83,20 @@ class NightTests(unittest.TestCase):
         raw=detect(frame,extent=True)[0][-1]
         model.apply(frame)
         np.testing.assert_allclose(model.tracker.tracks[0].spread,.8*previous+.2*raw)
+
+    def test_sensor_field(self):
+        from night_optics import VideoField
+        from unittest.mock import Mock
+        field=VideoField('six',6,7.,3)
+        # The SDR code discards the pupil's throughput, already in the input.
+        def response(u,v,bands):
+            k=np.zeros((257,257,3),'f')
+            k[128,128+round(20*u)]=1
+            return k,.25
+        field.wave.diffraction=Mock(side_effect=response)
+        left=field.lookup((360,640),(0,180))
+        right=field.lookup((360,640),(639,180))
+        self.assertEqual(field.wave.diffraction.call_count,9)
+        self.assertLess(left[128,:,0].argmax(),128)
+        self.assertGreater(right[128,:,0].argmax(),128)
+        np.testing.assert_allclose(left.sum(axis=(0,1),dtype='d'),1,atol=1e-5)

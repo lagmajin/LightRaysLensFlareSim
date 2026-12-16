@@ -32,9 +32,9 @@ def pupil_intensity(pupil,size):
     return psf
 
 
-def diffraction(blades=7, fstop=11., pitch=4., rotation=0., wavelengths=range(400,721,10), *, transmission=None, curvature=0., tolerance=0.):
-    """Fraunhofer PSF, equivalent-area pupil diameter D, pixel pitch in µm."""
-    size, diameter = 2048, 256
+def blade_pupil(blades,rotation,curvature,tolerance):
+    """Area-sampled aperture in lens coordinates, with equivalent diameter 256."""
+    diameter=256
     # Regular polygon with the same area as a circular aperture of diameter D.
     apothem = diameter/2*np.sqrt(np.pi/(blades*np.tan(np.pi/blades)))
     grid = (np.arange(320*4,dtype='f')+.5)/4-160
@@ -54,14 +54,26 @@ def diffraction(blades=7, fstop=11., pitch=4., rotation=0., wavelengths=range(40
             normal+=.5*k*(tangent**2-(apothem*np.tan(np.pi/blades))**2/3)/apothem
         inside &= normal<=edge
     pupil = inside.reshape(320,4,320,4).mean(axis=(1,3)).astype('f')
+    return pupil
+
+
+def diffraction(blades=7, fstop=11., pitch=4., rotation=0., wavelengths=range(400,721,10), *, transmission=None, curvature=0., tolerance=0.):
+    """Fraunhofer PSF, equivalent-area pupil diameter D, pixel pitch in µm."""
+    size, diameter = 2048, 256
+    pupil=blade_pupil(blades,rotation,curvature,tolerance)
     if transmission is not None:
         pupil *= transmission
     psf = pupil_intensity(pupil,size)
+    return detector_spectrum(((nm,psf) for nm in wavelengths),fstop,pitch,size,diameter)
+
+
+def detector_spectrum(bands,fstop,pitch,size,diameter):
+    """Integrate (wavelength, centered intensity) pairs on a common sensor."""
     # Detector coordinates in pixels. Integrate subpixels before mixing bands.
     axis = (np.arange(257*4,dtype='f')+.5)/4-128.5
     spectrum = np.zeros((257,257,3))
-    for nm in wavelengths:
-        step = nm*.001*fstop/pitch*diameter/size
+    for nm,psf in bands:
+        step = float(nm)*.001*fstop/pitch*diameter/size
         x,y = np.meshgrid(size/2+axis/step,size/2+axis/step)
         mono = cv.remap(psf,x,y,cv.INTER_LINEAR,borderMode=cv.BORDER_CONSTANT)
         mono = cv.resize(mono,(257,257),interpolation=cv.INTER_AREA)

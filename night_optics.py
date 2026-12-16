@@ -18,6 +18,10 @@ def aperture(style,blades,rotation):
     else:
         curve=.10
     psf=soften_boundary(diffraction(blades,16,5.2,rotation,curvature=curve,tolerance=.85))
+    return blades,rotation,finish_aperture(style,psf)
+
+
+def finish_aperture(style,psf):
     kernel=.95*cv.GaussianBlur(psf,(0,0),.95)+.05*cv.GaussianBlur(psf,(0,0),19)
     if style=='scope':
         # Stylized cylindrical streak. Keep the streak parallel to sensor rows.
@@ -27,7 +31,7 @@ def aperture(style,blades,rotation):
         out=(stripe[:,:,None]*np.array([.05,.32,1.])*.00017).astype('f')
         out[192:449,192:449]+=.35*kernel
         kernel=out
-    return blades,rotation,kernel
+    return kernel
 
 
 def reflection_field(shape,tracks,blades,rotation,ghost,veil):
@@ -64,3 +68,29 @@ def extended_source(kernel,spread):
     # Saturated SDR footprints include bloom. Retain only part of their width.
     sx,sy=np.clip(.26*np.asarray(spread),.25,6.)
     return cv.GaussianBlur(kernel,(0,0),sigmaX=sx,sigmaY=sy,borderType=cv.BORDER_CONSTANT)
+
+
+class VideoField:
+    """Precompute PSFs for measured SDR lights, without applying vignetting twice."""
+    def __init__(self,style,blades,rotation,n):
+        from field_optics import Wavefront
+        if n not in (3,5,9):
+            raise ValueError('Expected a 3, 5 or 9 point field axis')
+        curve=STYLES[style][1] if STYLES[style] else .10
+        self.wave=Wavefront(blades,rotation,16,0.,curve)
+        self.style=style
+        self.n=n
+        self.shape=None
+
+    def response(self,u,v,bands):
+        return finish_aperture(self.style,self.wave.diffraction(u,v,bands)[0])
+
+    def lookup(self,shape,pos):
+        from field_optics import interpolate,grid
+        h,w=shape
+        if self.shape!=shape:
+            f=max(h,w)/(2*np.tan(np.deg2rad(42)))
+            self.table=grid(self,shape,f,pad=0,n=self.n)
+            self.shape=shape
+        x,y=pos
+        return interpolate(self.table,x/max(w-1,1),y/max(h-1,1))

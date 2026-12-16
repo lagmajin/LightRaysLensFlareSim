@@ -8,8 +8,8 @@ import subprocess
 import cv2 as cv
 import numpy as np
 
-from daylight import diffraction,illuminate
-from starburst import soften_boundary
+from daylight import illuminate
+from night_optics import STYLES,aperture,reflection_field
 
 cv.setNumThreads(1)
 
@@ -98,20 +98,29 @@ class Tracker:
 
 
 class Night:
-    def __init__(self,blades=8,rotation=13.,gain=1.,threshold=236):
+    def __init__(self,blades=8,rotation=13.,gain=1.,threshold=236,style="custom",ghost=0.,veil=0.):
         self.tracker=Tracker()
         self.gain=gain
         self.threshold=threshold
-        psf=soften_boundary(diffraction(blades,16,5.2,rotation,curvature=.10,tolerance=.85))
-        self.kernel=.95*cv.GaussianBlur(psf,(0,0),.95)+.05*cv.GaussianBlur(psf,(0,0),19)
+        self.blades,self.rotation,self.kernel=aperture(style,blades,rotation)
+        self.ghost,self.veil=ghost,veil
+        if ghost:
+            from bundle_trace import library
+            library()
         self.decode=(np.arange(256,dtype='f')/255)**2.2
 
     def apply(self,frame):
         tracks=self.tracker.update(frame,self.threshold)
-        if not tracks or not self.gain:
+        return self.compose(frame,tracks)
+
+    def compose(self,frame,tracks):
+        if not tracks or not (self.gain or self.ghost or self.veil):
             return frame
-        light=np.zeros(frame.shape,'f')
-        for t in tracks:
+        if self.ghost or self.veil:
+            light=reflection_field(frame.shape[:2],tracks,self.blades,self.rotation,self.ghost,self.veil)
+        else:
+            light=np.zeros(frame.shape,'f')
+        for t in (tracks if self.gain else ()):
             exposure=145*self.gain*t.power*min(1,t.age/4)**2
             illuminate(light,t.pos,self.kernel,t.tint*exposure)
         base=self.decode[frame[:,:,::-1]]
@@ -156,9 +165,12 @@ if __name__=='__main__':
     parser.add_argument('--compare',type=Path)
     parser.add_argument('--gain',type=float,default=1.)
     parser.add_argument('--threshold',type=int,choices=range(150,256),metavar='150..255',default=236)
+    parser.add_argument('--style',choices=STYLES,default='custom')
+    parser.add_argument('--ghost',type=float,default=0.)
+    parser.add_argument('--veil',type=float,default=0.)
     parser.add_argument('--blades',type=int,default=8)
     parser.add_argument('--rotation',type=float,default=13.)
     args=parser.parse_args()
-    if not (0<=args.gain<=100 and 3<=args.blades<=32 and np.isfinite(args.rotation)):
+    if not (0<=args.ghost<=100 and 0<=args.veil<=100 and 0<=args.gain<=100 and 3<=args.blades<=32 and np.isfinite(args.rotation)):
         parser.error('Invalid lens settings')
     render(**vars(args))

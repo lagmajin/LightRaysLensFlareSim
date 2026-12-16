@@ -1,0 +1,59 @@
+"""Lens-fixed diffraction styles and camera-relative triplet reflections."""
+import cv2 as cv
+import numpy as np
+
+from daylight import diffraction
+from starburst import soften_boundary
+
+# Blade count, edge curvature.
+STYLES={'custom':None,'cross':(4,.015),'six':(6,.055),
+        'fine':(9,.06),'scope':(8,.26)}
+
+
+def aperture(style,blades,rotation):
+    if style not in STYLES:
+        raise ValueError('Unknown aperture style')
+    if STYLES[style]:
+        blades,curve=STYLES[style]
+    else:
+        curve=.10
+    psf=soften_boundary(diffraction(blades,16,5.2,rotation,curvature=curve,tolerance=.85))
+    kernel=.95*cv.GaussianBlur(psf,(0,0),.95)+.05*cv.GaussianBlur(psf,(0,0),19)
+    if style=='scope':
+        # Stylized cylindrical streak. Keep the streak parallel to sensor rows.
+        y,x=np.ogrid[-320:321,-320:321]
+        stripe=np.exp(-abs(x)/85)*(1-(x/320)**2)**2
+        stripe=stripe*(np.exp(-.5*(y/1.25)**2)+.06*np.exp(-.5*(y/6)**2))
+        out=(stripe[:,:,None]*np.array([.05,.32,1.])*.00017).astype('f')
+        out[192:449,192:449]+=.35*kernel
+        kernel=out
+    return blades,rotation,kernel
+
+
+def reflection_field(shape,tracks,blades,rotation,ghost,veil):
+    """Trace the compact paths on a 320-wide field and feather weak sources."""
+    h,w=shape
+    width=320
+    height=max(1,round(h*width/w))
+    layer=np.zeros((height,width,3),'f')
+    y,x=np.ogrid[:height,:width]
+    for t in tracks:
+        power=t.power*(720/h)**1.64
+        fade=np.clip((power-4)/12,0,1)
+        strength=fade*fade*(3-2*fade)*power/40*min(1,t.age/4)**2
+        if not strength:
+            continue
+        pos=(t.pos+.5)*[width/w,height/h]-.5
+        if ghost:
+            from bundle_trace import layer as trace
+            # Four distinct reflecting surfaces, two return paths.
+            field=trace((height,width),pos,count=49152,bands=7,fstop=16.,
+                        blades=blades,rotation=rotation,film_nm=119.,
+                        pairs=((0,2),(3,5)))
+            field=cv.GaussianBlur(field,(0,0),1.55,borderType=cv.BORDER_CONSTANT)
+            layer+=field*(strength*ghost*3e5)*t.tint
+        if veil:
+            r2=((x-pos[0])**2+(y-pos[1])**2)/width**2
+            glow=.018/(1+55*r2)+.005/(1+4*r2)
+            layer+=glow[:,:,None]*(strength*veil)*t.tint
+    return cv.resize(layer,(w,h),interpolation=cv.INTER_LINEAR)

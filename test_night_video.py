@@ -1,3 +1,4 @@
+from pathlib import Path
 import unittest
 
 import cv2 as cv
@@ -41,3 +42,28 @@ class NightTests(unittest.TestCase):
         self.assertTrue(np.all(enhanced>=frame))
         self.assertGreater(int(enhanced.sum()),int(frame.sum()))
         np.testing.assert_array_equal(enhanced[:,200:],frame[:,200:])
+
+    def test_styles(self):
+        for style,n in [('cross',4),('six',6),('fine',9),('scope',8)]:
+            model=Night(style=style)
+            self.assertEqual(model.blades,n)
+            self.assertTrue(np.isfinite(model.kernel).all())
+        self.assertGreater(model.kernel[320,500,2],model.kernel[320,500,0])
+        self.assertEqual(model.kernel[500,320,2],0)
+
+    def test_veil_only(self):
+        frame=lamp(240)
+        result=Night(gain=0,veil=1).apply(frame)
+        self.assertGreater(result[120,400].sum(),result[120,600].sum())
+        np.testing.assert_array_equal(result[120,240],frame[120,240])
+
+    @unittest.skipUnless(Path(__file__).with_name('ray_bundle.so').exists(),'make ray_bundle.so')
+    def test_opposite_ghost_motion(self):
+        from night_video import Track,reflection_field
+        def center(x):
+            t=Track(np.array([x,122]),46.,np.ones(3),np.zeros(2),4)
+            field=reflection_field((720,1280),[t],6,13.,1.,0)
+            weights=field[:,640:].sum((0,2))
+            self.assertGreater(weights.sum(),0)
+            return np.average(np.arange(640),weights=weights)
+        self.assertGreater(center(300),center(500))

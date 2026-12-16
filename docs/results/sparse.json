@@ -1,0 +1,91 @@
+{
+  "trials": [
+    {
+      "mode": "base",
+      "wall_s": 19.06993562700154,
+      "parent_peak_mib": 219.53515625,
+      "retained_keys": 7,
+      "rgb_sha256": "6730b2ddce4f4bdb390ffcf2ef1dc962f9a9ba99bff8705f808aa807e1266a18"
+    },
+    {
+      "mode": "sparse",
+      "wall_s": 16.53094314000191,
+      "parent_peak_mib": 223.5390625,
+      "retained_keys": 7,
+      "rgb_sha256": "6730b2ddce4f4bdb390ffcf2ef1dc962f9a9ba99bff8705f808aa807e1266a18"
+    },
+    {
+      "mode": "pair",
+      "wall_s": 13.683276543997636,
+      "parent_peak_mib": 187.0859375,
+      "retained_keys": 7,
+      "rgb_sha256": "74bb6d101b0b133046bd66ebbb0de0669bfbdccca566605b8e588aaa4b142cbb"
+    },
+    {
+      "mode": "pair",
+      "wall_s": 11.419139816000097,
+      "parent_peak_mib": 195.49609375,
+      "retained_keys": 7,
+      "rgb_sha256": "74bb6d101b0b133046bd66ebbb0de0669bfbdccca566605b8e588aaa4b142cbb"
+    },
+    {
+      "mode": "sparse",
+      "wall_s": 15.560680532998958,
+      "parent_peak_mib": 219.23046875,
+      "retained_keys": 7,
+      "rgb_sha256": "6730b2ddce4f4bdb390ffcf2ef1dc962f9a9ba99bff8705f808aa807e1266a18"
+    },
+    {
+      "mode": "base",
+      "wall_s": 16.470211028998165,
+      "parent_peak_mib": 218.20703125,
+      "retained_keys": 7,
+      "rgb_sha256": "6730b2ddce4f4bdb390ffcf2ef1dc962f9a9ba99bff8705f808aa807e1266a18"
+    },
+    {
+      "mode": "sparse",
+      "wall_s": 16.212027149998903,
+      "parent_peak_mib": 219.00390625,
+      "retained_keys": 7,
+      "rgb_sha256": "6730b2ddce4f4bdb390ffcf2ef1dc962f9a9ba99bff8705f808aa807e1266a18"
+    },
+    {
+      "mode": "base",
+      "wall_s": 15.575362227002188,
+      "parent_peak_mib": 218.49609375,
+      "retained_keys": 7,
+      "rgb_sha256": "6730b2ddce4f4bdb390ffcf2ef1dc962f9a9ba99bff8705f808aa807e1266a18"
+    },
+    {
+      "mode": "pair",
+      "wall_s": 11.830273901003238,
+      "parent_peak_mib": 197.18359375,
+      "retained_keys": 7,
+      "rgb_sha256": "74bb6d101b0b133046bd66ebbb0de0669bfbdccca566605b8e588aaa4b142cbb"
+    }
+  ],
+  "pair_vs_sparse": {
+    "rmse": 0.2202372088340362,
+    "peak": 21,
+    "worst_frame": 54,
+    "worst_rmse": 0.2465294079236662,
+    "step_rmse": 0.31168335861851215,
+    "fraction_changed": 0.041600162894375854,
+    "min_signed": -15,
+    "max_signed": 21,
+    "peak_step": 21
+  },
+  "linear": {
+    "base": [
+      2.257527053,
+      2.05141669,
+      2.168331028
+    ],
+    "sparse": [
+      1.62213024,
+      1.657339733,
+      1.690592371
+    ],
+    "linear_sha256": "9f4db1b5e58355a5f0720733e921bcf7899797907cb5675f034df5c49e7b30f0"
+  }
+}

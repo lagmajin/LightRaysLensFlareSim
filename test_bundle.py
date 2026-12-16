@@ -110,6 +110,25 @@ class NativeTests(unittest.TestCase):
             error=np.linalg.norm(total/strata-full)
             self.assertLess(error,5e-7*np.linalg.norm(full))
 
+    def test_sparse_workspace_reset(self):
+        # At one pixel every contributing ray competes for a single list slot.
+        import ctypes as ct
+        lib=bundle.library()
+        native=lib.trace_sparse
+        addresses=[]
+        def check(image,lit,total,rgb,w,h,*args):
+            workspace=np.ctypeslib.as_array((ct.c_double*(w*h)).from_address(image))
+            self.assertFalse(workspace.any())
+            status=native(image,lit,total,rgb,w,h,*args)
+            self.assertFalse(workspace.any())
+            addresses.append((image,lit))
+            return status
+        with patch.object(lib,'trace_sparse',side_effect=check):
+            result=bundle.layer((1,1),(.5,.5),count=4096)
+        self.assertEqual(len(addresses),9)
+        self.assertEqual(len(set(addresses)),1)
+        self.assertGreater(result.min(),0)
+
     def test_invalid_inputs(self):
         for source in [(1e300,0),(1j,0),(np.nan,0)]:
             with self.assertRaises(ValueError):

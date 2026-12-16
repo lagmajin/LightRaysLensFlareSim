@@ -17,8 +17,8 @@ def library():
     except OSError as exc:
         raise RuntimeError('Cannot load ray_bundle.so. Run make ray_bundle.so first.') from exc
     p,i,d=ct.c_void_p,ct.c_int,ct.c_double
-    lib.trace_bundle.argtypes=[p,i,i,p,p,i,p,p,i,p,p,p,i,p,i,d,d,d,d,i]
-    lib.trace_bundle.restype=i
+    lib.trace_sparse.argtypes=[p,p,p,p,i,i,p,p,i,p,p,i,p,p,p,i,p,i,d,d,d,d,i]
+    lib.trace_sparse.restype=i
     return lib
 
 
@@ -98,18 +98,18 @@ def layer(shape,source,*,count=98304,bands=9,fstop=11.,blades=7,rotation=12.,
     pupil=samples(count)
     subsets=[tuple(np.ascontiguousarray(axis[k::strata],dtype='d') for axis in pupil)
              for k in range(strata)]
+    image=np.zeros((h,w))
+    lit=np.empty((h,w),np.int32)
     for band,nm in enumerate(wavelengths):
         x,y=subsets[band%strata]
-        image=np.zeros((h,w))
+        rgb=np.exp(-.5*((nm-np.array([610,545,475]))/49)**2)
         media,tables=materials(nm,film_nm,intervals)
-        status=library().trace_bundle(image.ctypes.data,w,h,x.ctypes.data,y.ctypes.data,len(x),
+        status=library().trace_sparse(image.ctypes.data,lit.ctypes.data,total.ctypes.data,
+            rgb.ctypes.data,w,h,x.ctypes.data,y.ctypes.data,len(x),
             direction.ctypes.data,nodes.ctypes.data,len(nodes),geom.ctypes.data,media.ctypes.data,
             tables.ctypes.data,intervals,normals.ctypes.data,blades,stop,outer,scale,SENSOR,int(simd))
         if status:
             raise RuntimeError(f'Bundle tracer failed ({status})')
-        rgb=np.exp(-.5*((nm-np.array([610,545,475]))/49)**2)
-        lit=np.flatnonzero(image)
-        total.reshape(-1,3)[lit]+=image.ravel()[lit,None]*rgb
         norm+=rgb
     area_ratio=(SURFACES[0][2]*2*fstop/FOCAL)**2
     total*=area_ratio*projected/((count//strata)*norm)

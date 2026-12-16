@@ -67,6 +67,8 @@ typedef struct {
     const int32_t *nodes;
     const double *surfaces,*media,*tables,*normals;
     double *image;
+    int32_t *lit;
+    int used;
     int width,height,blades,table_steps;
     double stop,inner2,outer2,scale,sensor;
     Branch *stack;
@@ -81,7 +83,7 @@ static inline void store(Batch *dst,int i,double x,double y,double z,
     dst->power[i]=p;
 }
 
-static void deposit(const Scene *s,const Batch *in,int n) {
+static void deposit(Scene *s,const Batch *in,int n) {
     for(int i=0;i<n;i++) {
         double t=(s->sensor-in->z[i])/in->dz[i];
         double u=(in->x[i]+t*in->dx[i])*s->scale+s->width*.5;
@@ -90,7 +92,15 @@ static void deposit(const Scene *s,const Batch *in,int n) {
         int x=(int)floor(u),y=(int)floor(v);
         for(int j=0;j<2;j++) for(int k=0;k<2;k++) {
             if((unsigned)(x+k)<(unsigned)s->width && (unsigned)(y+j)<(unsigned)s->height)
-                s->image[(y+j)*s->width+x+k]+=in->power[i]*(1-fabs(u-x-k))*(1-fabs(v-y-j));
+            {
+                int pixel=(y+j)*s->width+x+k;
+                double value=in->power[i]*(1-fabs(u-x-k))*(1-fabs(v-y-j));
+                // All contributions are nonnegative. A pixel leaves zero at most once.
+                if(value>0) {
+                    if(s->image[pixel]==0) s->lit[s->used++]=pixel;
+                    s->image[pixel]+=value;
+                }
+            }
         }
     }
 }
@@ -153,7 +163,7 @@ static void visit(Scene *s,const Batch *in,int n,int id,int depth) {
 }
 
 // The Python wrapper constructs all arrays and limits sizes before entry.
-int trace_bundle(double *image,int width,int height,const double *x,const double *y,int count,
+int trace_sparse(double *image,int32_t *lit,double *total,const double *rgb,int width,int height,const double *x,const double *y,int count,
                  const double *direction,const int32_t *nodes,int node_count,
                  const double *surfaces,const double *media,const double *tables,int steps,
                  const double *normals,int blades,double stop,double outer,double scale,
@@ -173,7 +183,7 @@ int trace_bundle(double *image,int width,int height,const double *x,const double
         }
     }
     Scene s={.nodes=nodes,.surfaces=surfaces,.media=media,.tables=tables,.normals=normals,
-             .image=image,.width=width,.height=height,.blades=blades,.table_steps=steps,
+             .image=image,.lit=lit,.width=width,.height=height,.blades=blades,.table_steps=steps,
              .stop=stop,.inner2=stop*stop,.outer2=outer*outer,.scale=scale,.sensor=sensor,
              .intersect=portable};
 #if defined(__x86_64__) && defined(__GNUC__)
@@ -187,6 +197,11 @@ int trace_bundle(double *image,int width,int height,const double *x,const double
         for(int j=0;j<n;j++)
             store(&src,j,x[k+j],y[k+j],0,direction[0],direction[1],direction[2],1);
         visit(&s,&src,n,0,0);
+    }
+    for(int i=0;i<s.used;i++) {
+        int64_t pixel=lit[i];
+        for(int c=0;c<3;c++) total[3*pixel+c]+=image[pixel]*rgb[c];
+        image[pixel]=0;
     }
     free(s.stack);
     return 0;

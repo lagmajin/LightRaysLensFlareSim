@@ -1,0 +1,14 @@
+{
+  "batch": {
+    "wall_s": 24.195382428999437,
+    "parent_peak_mib": 1065.6484375,
+    "retained_keys": 150,
+    "rgb_sha256": "50fd21129c2dc5b0f9e865de76d298f5a21e4c451767ea12c0f656acae77d3aa"
+  },
+  "stream": {
+    "wall_s": 16.71493576099965,
+    "parent_peak_mib": 213.96875,
+    "retained_keys": 7,
+    "rgb_sha256": "50fd21129c2dc5b0f9e865de76d298f5a21e4c451767ea12c0f656acae77d3aa"
+  }
+}

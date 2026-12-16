@@ -1,5 +1,7 @@
 """Linear HDR solar-disc integration for the Venice pan."""
 import argparse
+from functools import partial
+from contextlib import ExitStack
 import hashlib
 from pathlib import Path
 import tempfile
@@ -116,10 +118,20 @@ def integrate_core(layer,kernel,exposures,scale):
         illuminate(layer,pos,core,scale)
 
 
-def cached_key(job):
+TRACERS={'numpy':1,'bundle':1,'split3':3,'split4':4}
+
+
+def trace_key(params,tracer):
+    if tracer=='numpy':
+        return key(params)
+    import bundle_trace
+    return bundle_trace.key(params,strata=TRACERS[tracer])
+
+
+def cached_key(job,tracer='numpy'):
     params,folder=job
     if folder is None:
-        return key(params)
+        return trace_key(params,tracer)
     path=folder/f'{params[0]}-{params[2]}.npy'
     try:
         layer=np.load(path,allow_pickle=False)
@@ -127,14 +139,28 @@ def cached_key(job):
             return layer
     except (OSError,ValueError,EOFError):
         pass
-    layer=key(params)
+    layer=trace_key(params,tracer)
     with tempfile.NamedTemporaryFile(dir=folder,delete=False) as tmp:
         np.save(tmp,layer)
     os.replace(tmp.name,path)
     return layer
 
 
+def prepared_key(job,tracer,correction):
+    # Cache raw images only. Changes of learned weights cannot stale the cache.
+    result=cached_key(job,tracer)
+    if correction!='none':
+        from spectral_filter import restore
+        return restore(result,TRACERS[tracer],correction)
+    return result
+
+
 def render(args, capture=None, basis=None):
+    with ExitStack() as resources:
+        _render(args,capture,basis,resources)
+
+
+def _render(args,capture,basis,resources):
     start=perf_counter()
     hdr=cv.imread(args.hdr,cv.IMREAD_UNCHANGED)
     if hdr is None or hdr.dtype!=np.float32 or hdr.ndim!=3 or hdr.shape[2]!=3:
@@ -153,17 +179,40 @@ def render(args, capture=None, basis=None):
     anchors=list(range(len(keys)))
     if mode in ('linear','motion','cubic','residual'):
         anchors=anchors[:-1:2]+[len(keys)-1]
+    tracer=getattr(args,'tracer','numpy')
+    if tracer not in TRACERS:
+        raise ValueError('Unknown ray tracer')
+    if tracer!='numpy':
+        import bundle_trace
+        bundle_trace.library()
+    correction=getattr(args,'spectral_filter','none')
+    if correction!='none' and (TRACERS[tracer]==1 or compare or args.peeling):
+        raise ValueError('Spectral restoration requires split3 or split4 with a fixed 100 nm film')
+    load_key=partial(prepared_key,tracer=tracer,correction=correction)
     folder=None
     if args.cache:
         digest=hashlib.sha256(repr((float(latitude),W,H,N,F,np.__version__,cv.__version__)).encode())
-        for name in ('canal.py','lens.py'):
+        names=['canal.py','lens.py']
+        if tracer!='numpy':
+            digest.update(tracer.encode())
+            names.extend(['bundle_trace.py','ray_bundle.c','ray_bundle.so'])
+        for name in names:
             digest.update(Path(__file__).with_name(name).read_bytes())
         folder=Path(args.cache)/digest.hexdigest()
         folder.mkdir(parents=True,exist_ok=True)
-    with ProcessPoolExecutor(4) as pool:
-        layers=list(pool.map(cached_key,[((keys[i],latitude,100.),folder) for i in anchors]))
-        if compare or args.peeling:
-            bare=list(pool.map(cached_key,[((i,latitude,0.),folder) for i in keys]))
+    jobs=[((keys[i],latitude,100.),folder) for i in anchors]
+    streaming=getattr(args,'stream_keys',False)
+    if streaming:
+        from key_window import KeyWindow
+        if mode!='full' or compare or args.peeling or getattr(args,'effect_levels',0):
+            raise ValueError('Streaming needs full keys, no joint budget, comparison or peeling')
+        pool=resources.enter_context(ProcessPoolExecutor(3))
+        layers=KeyWindow(pool,load_key,jobs)
+    else:
+        with ProcessPoolExecutor(4) as pool:
+            layers=list(pool.map(load_key,jobs))
+            if compare or args.peeling:
+                bare=list(pool.map(load_key,[((i,latitude,0.),folder) for i in keys]))
     transform_start=perf_counter()
     if spatial:
         layers=[ghost_modes.compress(a,mode) for a in layers]
@@ -345,7 +394,8 @@ def render(args, capture=None, basis=None):
         if p.wait():
             raise RuntimeError('Encoding failed')
     print(json.dumps(dict(samples=args.samples,frames=N,setup_s=ready-start,
-        mode=mode,traced_keys=len(anchors),transform_s=transform_s,
+        tracer=tracer,spectral_filter=correction,mode=mode,traced_keys=len(anchors),transform_s=transform_s,
+        stream_keys=streaming,window_peak=layers.peak if streaming else None,
         ghost_scale=plan.factor if plan else (4 if spatial else 1),ghost_levels=plan.g if plan else 0,
         detail_fraction=plan.fraction if plan else 0,
         halo_radius=len(wings)//2,hard_radius=hard,linear_loss_bound=loss,
@@ -379,6 +429,12 @@ if __name__=='__main__':
     parser.add_argument('--threads',type=int,default=3,help='OpenMP workers for fusion')
     parser.add_argument('--ghost-mode',choices=['full','haar','dct','linear','motion','cubic','residual'],default='full',
                         help='Experimental ghost approximation (requires --fast for non-full modes)')
+    parser.add_argument('--tracer',choices=tuple(TRACERS),default='numpy',
+                        help='Triplet backend. Native modes require make ray_bundle.so')
+    parser.add_argument('--spectral-filter',choices=['none','linear','neural'],default='none',
+                        help='Restore split3 or split4 ghost keys before temporal interpolation')
+    parser.add_argument('--stream-keys',action='store_true',
+                        help='Overlap full ghost key preparation with rendering using a bounded window')
     parser.add_argument('--key-step',type=int,default=6,help='Ghost tracing interval in frames')
     args=parser.parse_args()
     if not 0<=args.halo_levels<255:

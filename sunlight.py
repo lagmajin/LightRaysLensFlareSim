@@ -9,6 +9,7 @@ import cv2 as cv
 import numpy as np
 
 from canal import F, H, N, W, camera, display, key
+from wear import light_surface, pupil_mask, surface
 from daylight import diffraction, illuminate
 
 
@@ -86,7 +87,11 @@ def render(args):
     keys=list(range(0,N,6))+[N-1]
     with ProcessPoolExecutor(4) as pool:
         layers=list(pool.map(key,[(i,latitude,100.) for i in keys]))
-    kernel=diffraction(rotation=12)
+    texture=mask=None
+    if args.dirt or args.scratches:
+        mask=pupil_mask(args.dirt,args.scratches,args.seed)
+        texture=surface((H,W),args.dirt,args.scratches,args.seed)
+    kernel=diffraction(rotation=12,transmission=mask)
     wings=halo()
     y,x=np.mgrid[:H,:W].astype('f')
     u,v=(x-W/2)/F,(H/2-y)/F
@@ -117,6 +122,8 @@ def render(args):
                 f=np.clip((t-keys[j])/(keys[j+1]-keys[j]),0,1)
                 ghost=cv.addWeighted(layers[j],1-f,layers[j+1],f,0)
                 plate+=ghost*(total*args.gain).astype('f')
+                if texture is not None:
+                    light_surface(plate,texture,source,total,(x,y))
                 acc+=plate
             flux.append(energy/args.samples)
             p.stdin.write(display(acc/args.samples))
@@ -136,7 +143,12 @@ if __name__=='__main__':
     parser.add_argument('--gain',type=float,default=30.)
     parser.add_argument('--samples',type=int,default=4)
     parser.add_argument('--shutter',type=float,default=180.)
+    parser.add_argument('--dirt',type=float,default=0.)
+    parser.add_argument('--scratches',type=float,default=0.)
+    parser.add_argument('--seed',type=int,default=881)
     args=parser.parse_args()
+    if not (0<=args.dirt<=1 and 0<=args.scratches<=1 and args.seed>=0):
+        parser.error('Use dirt and scratches in [0,1] and a nonnegative seed')
     if not (0<=args.scatter<=1 and 1<=args.samples<=64 and 0<=args.shutter<=360 and 0<=args.gain<=10000):
         parser.error('Invalid exposure parameters')
     render(args)

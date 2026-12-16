@@ -12,6 +12,8 @@
 
 **[HDR面光源版](examples/Venice-Clear.mp4) · [点光源との比較](examples/Venice-Solar-AB.mp4) · [追加文献5本と露光実験](docs/solar.md)**
 
+**[汚れと傷の4分割比較](examples/Venice-Wear.mp4)** · [ブラウザとHDR版の調整方法](docs/guide.md#レンズ表面の汚れと傷)
+
 ## 試す
 
 リポジトリ直下で次のコマンドを実行し、ブラウザで [LUMA](http://127.0.0.1:8000/) を開いて光源をドラッグします。

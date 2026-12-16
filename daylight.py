@@ -16,7 +16,7 @@ sun = np.array([1., .68, .32], np.float32)
 white = np.array([1., .94, .82], np.float32)
 
 
-def diffraction(blades=7, fstop=11., pitch=4., rotation=0., wavelengths=range(400,721,10)):
+def diffraction(blades=7, fstop=11., pitch=4., rotation=0., wavelengths=range(400,721,10), *, transmission=None):
     """Fraunhofer PSF, equivalent-area pupil diameter D, pixel pitch in µm."""
     size, diameter = 2048, 256
     # Regular polygon with the same area as a circular aperture of diameter D.
@@ -26,6 +26,8 @@ def diffraction(blades=7, fstop=11., pitch=4., rotation=0., wavelengths=range(40
     for angle in np.arange(blades)*2*np.pi/blades + np.deg2rad(rotation):
         inside &= grid[None,:]*np.cos(angle)+grid[:,None]*np.sin(angle) <= apothem
     pupil = inside.reshape(320,4,320,4).mean(axis=(1,3)).astype('f')
+    if transmission is not None:
+        pupil *= transmission
     field = np.fft.fft2(pupil,s=(size,size))
     psf = np.fft.fftshift(abs(field)**2).astype('f')
     # Detector coordinates in pixels. Integrate subpixels before mixing bands.

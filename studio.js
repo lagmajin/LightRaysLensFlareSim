@@ -7,23 +7,23 @@ const looks=[
  ['オーロラ','#50ffca',72,64,45,85,45,46,9]
 ]
 let selected=0, x=.37,y=.42, photo, frame
-const fields=['光源','カラー','強度','ブルーム','ストリーク','ゴースト','光芒の本数','長さ','回転','ボケの強度','ボケ径','移動幅']
+const fields=['光源','カラー','強度','ブルーム','ストリーク','ゴースト','光芒の本数','長さ','回転','ボケの強度','ボケ径','移動幅','汚れ','傷']
 function choose(n){
  pause();index=0;selected=n;x=.37;y=.42
  $('controls').replaceChildren()
  let group
  fields.forEach((name,j)=>{
  if(!j)return
- if([1,3,6,9,11].includes(j)){
+ if([1,3,6,9,11,12].includes(j)){
  group=document.createElement('section')
- group.innerHTML='<h2>'+({1:'光源',3:'レンズフレア',6:'光芒',9:'レンズボケ',11:'モーション'})[j]+'</h2>'
+ group.innerHTML='<h2>'+({1:'光源',3:'レンズフレア',6:'光芒',9:'レンズボケ',11:'モーション',12:'レンズ表面'})[j]+'</h2>'
  $('controls').append(group)
  }
  let row=document.createElement('label'),input=document.createElement('input'),out=document.createElement('output')
  row.className='row';row.htmlFor=input.id='f'+j;row.append(name);group.append(row)
  input.type=j===1?'color':'range'
  input.max=j===8?180:j===6?64:100
- input.value=looks[n][j]??[58,55,76][j-9]
+ input.value=looks[n][j]??[58,55,76,0,0][j-9]
  if(j===1)row.append(input)
  else{row.append(out);group.append(input)}
  input.oninput=()=>{
@@ -108,6 +108,30 @@ function draw(canvas,values,u,v,bg,phase=0){
  glow(0,0,r,r,['#518aff','#53ffd1','#ff6630'][i],g*.14,true)
  }
  glow(0,0,99,95,color,145);glow(0,0,58,54,'#ffffff',155);glow(0,0,25,25,'#ffffff',255)
+ // Defects stay fixed on the lens while the illumination sweeps across it.
+ const dirt=(values[12]??0)/100, scratches=(values[13]??0)/100
+ if(dirt){
+   seed=881
+   glow(0,0,530,530,'#fff4df',dirt*30)
+   for(let i=0;i<540;i++){
+     const a=rand()*w/S-X,d=rand()*h/S-Y,r=2+rand()**4*16
+     const intensity=dirt*rand()*52/(1+(a*a+d*d)/72000)**2
+     glow(a,d,r,r,'#fff5df',intensity)
+   }
+ }
+ if(scratches){
+   seed=1247
+   for(let i=0;i<245;i++){
+     const a=rand()*w/S-X,d=rand()*h/S-Y
+     const angle=rand()<.72?-.66+.35*(rand()-.5):rand()*Math.PI
+     c.save();c.translate(a,d);c.rotate(angle)
+     glow(0,0,12+rand()*85,.6+rand()*1.6,'#fff8ed',scratches*rand()*85/(1+(a*a+d*d)/74000)**2)
+     c.restore()
+   }
+   c.save();c.rotate(Math.PI/2-.66)
+   glow(0,0,410,6,color,scratches*58)
+   c.restore()
+ }
  c.restore()
 }
 let index=0, timer=null

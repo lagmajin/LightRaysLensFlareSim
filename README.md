@@ -154,3 +154,12 @@ python plaza_walk.py .artifacts/hdri/vignaioli_night_2k.hdr eye.mp4 --compare wa
 [広場専用の横移動デモ](docs/night-hdr.md#広場での横移動)は左に固定露出のカメラ、右に眼内散乱と明暗順応の近似を表示する。単独出力は右側の映像。通常の動画処理には影響しない。
 
 同じコマンドに `--visual` を加えると、瞳孔の応答、局所的な順応、短い残像を加えた映像を出力する。比較版では左に全体の明暗順応だけを適用した従来の肉眼モデル、右に新しいモデルを表示する。
+
+### 夜景の玉ボケとピント送り
+
+```sh
+make bokeh.so
+python rack_focus.py .artifacts/hdri/zwinger_night_2k.hdr rack.mp4 --fstop 1.2 --blades 0 --clip .62
+```
+
+手前の柱から宮殿の照明へ5秒でピントを送る。[Bokeh研究ノート](docs/bokeh.md)に円形・多角形絞り、画面端の猫の目、遮蔽の扱いと分割数の比較をまとめた。

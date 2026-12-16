@@ -1,5 +1,9 @@
 """Linear HDR solar-disc integration for the Venice pan."""
 import argparse
+import hashlib
+from pathlib import Path
+import tempfile
+import os
 from concurrent.futures import ProcessPoolExecutor
 import json
 import subprocess
@@ -77,6 +81,24 @@ def finite_psf(kernel,points,source):
     return offset,np.maximum(out,0)
 
 
+def cached_key(job):
+    params,folder=job
+    if folder is None:
+        return key(params)
+    path=folder/f'{params[0]}-{params[2]}.npy'
+    try:
+        layer=np.load(path,allow_pickle=False)
+        if layer.shape==(H,W,3) and layer.dtype==np.float32 and np.isfinite(layer).all():
+            return layer
+    except (OSError,ValueError,EOFError):
+        pass
+    layer=key(params)
+    with tempfile.NamedTemporaryFile(dir=folder,delete=False) as tmp:
+        np.save(tmp,layer)
+    os.replace(tmp.name,path)
+    return layer
+
+
 def render(args):
     start=perf_counter()
     hdr=cv.imread(args.hdr,cv.IMREAD_UNCHANGED)
@@ -89,10 +111,17 @@ def render(args):
     compare=args.compare_surface
     lens=LensSurface((H,W),args.seed) if compare or any(levels) else None
     bare=None
+    folder=None
+    if args.cache:
+        digest=hashlib.sha256(repr((float(latitude),W,H,N,F,np.__version__,cv.__version__)).encode())
+        for name in ('canal.py','lens.py'):
+            digest.update(Path(__file__).with_name(name).read_bytes())
+        folder=Path(args.cache)/digest.hexdigest()
+        folder.mkdir(parents=True,exist_ok=True)
     with ProcessPoolExecutor(4) as pool:
-        layers=list(pool.map(key,[(i,latitude,100.) for i in keys]))
+        layers=list(pool.map(cached_key,[((i,latitude,100.),folder) for i in keys]))
         if compare or args.peeling:
-            bare=list(pool.map(key,[(i,latitude,0.) for i in keys]))
+            bare=list(pool.map(cached_key,[((i,latitude,0.),folder) for i in keys]))
     texture=mask=None
     if args.dirt or args.scratches:
         mask=pupil_mask(args.dirt,args.scratches,args.seed)
@@ -101,6 +130,11 @@ def render(args):
     wings=halo()
     y,x=np.mgrid[:H,:W].astype('f')
     u,v=(x-W/2)/F,(H/2-y)/F
+    if args.fast:
+        # Include right/bottom endpoints so interpolation never clamps the last cell.
+        gy,gx=np.mgrid[:H+1:4,:W+1:4].astype('f')
+        u,v=(gx-W/2)/F,(H/2-gy)/F
+        grid=cv.convertMaps(x/4,y/4,cv.CV_16SC2)
     ready=perf_counter()
     flux=[]
     cmd=['ffmpeg','-v','error','-n','-f','rawvideo','-pix_fmt','rgb24','-s','1920x720' if compare else f'{W}x{H}',
@@ -110,6 +144,7 @@ def render(args):
         for frame in range(N):
             acc=np.zeros((H,W,3),'f')
             energy=0.
+            weights={}
             delta=np.zeros_like(acc) if bare is not None else 0.
             for k in range(args.samples):
                 t=frame+((k+.5)/args.samples-.5)*args.shutter/360
@@ -118,7 +153,10 @@ def render(args):
                 up=np.sin(pitch)+v*np.cos(pitch)
                 mx=sx+(np.arctan2(u,forward)-yaw)*w/(2*np.pi)
                 my=h*(.5-np.arctan2(up,np.hypot(u,forward))/np.pi)-.5
-                plate=cv.remap(sky,mx.astype('f'),my.astype('f'),cv.INTER_LINEAR,borderMode=cv.BORDER_WRAP)
+                if args.fast:
+                    mx=cv.remap(mx.astype('f'),*grid,cv.INTER_LINEAR)
+                    my=cv.remap(my.astype('f'),*grid,cv.INTER_LINEAR)
+                plate=cv.remap(sky,mx.astype('f',copy=False),my.astype('f',copy=False),cv.INTER_LINEAR,borderMode=cv.BORDER_WRAP)
                 points=disc(directions,yaw,pitch)
                 total=points[2].sum(axis=0)
                 energy+=total.mean()
@@ -127,14 +165,23 @@ def render(args):
                 illuminate(plate,source,wings,total*args.scatter)
                 j=min(max(0,int(t//6)),len(keys)-2)
                 f=np.clip((t-keys[j])/(keys[j+1]-keys[j]),0,1)
-                ghost=cv.addWeighted(layers[j],1-f,layers[j+1],f,0)
-                plate+=ghost*(total*args.gain).astype('f')
-                if bare is not None:
-                    untreated=cv.addWeighted(bare[j],1-f,bare[j+1],f,0)
-                    delta+=(untreated-ghost)*(total*args.gain/args.samples).astype('f')
+                if args.fast:
+                    # Integrate RGB coefficients before touching the full-frame layers.
+                    for idx,coeff in ((j,1-f),(j+1,f)):
+                        weights[idx]=weights.get(idx,0)+total*(args.gain*coeff)
+                else:
+                    ghost=cv.addWeighted(layers[j],1-f,layers[j+1],f,0)
+                    plate+=ghost*(total*args.gain).astype('f')
+                    if bare is not None:
+                        untreated=cv.addWeighted(bare[j],1-f,bare[j+1],f,0)
+                        delta+=(untreated-ghost)*(total*args.gain/args.samples).astype('f')
                 if texture is not None:
                     light_surface(plate,texture,source,total,(x,y))
                 acc+=plate
+            for idx,rgb in weights.items():
+                acc+=cv.multiply(layers[idx],tuple(map(float,rgb)))
+                if bare is not None:
+                    delta+=cv.multiply(bare[idx]-layers[idx],tuple(map(float,rgb/args.samples)))
             flux.append(energy/args.samples)
             image=acc/args.samples
             if lens is not None:
@@ -165,6 +212,8 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('hdr')
     parser.add_argument('output')
+    parser.add_argument('--cache',help='Directory for reusable ghost layers')
+    parser.add_argument('--fast',action='store_true',help='Interpolate projection on a four-pixel grid')
     parser.add_argument('--scatter',type=float,default=.025)
     parser.add_argument('--gain',type=float,default=30.)
     parser.add_argument('--samples',type=int,default=4)

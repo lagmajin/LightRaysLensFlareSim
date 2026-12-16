@@ -1,0 +1,35 @@
+[
+  {
+    "field": [
+      0.0,
+      0.0
+    ],
+    "full_ms": 192.26812200031418,
+    "linear_ms": 51.53202600013174,
+    "unmatched": 0,
+    "max_centroid_px": 1.1529436379021512,
+    "relative_path_power_l1": 0.1217708321515579
+  },
+  {
+    "field": [
+      0.08,
+      0.04
+    ],
+    "full_ms": 199.0415979998943,
+    "linear_ms": 57.482430998788914,
+    "unmatched": 0,
+    "max_centroid_px": 42.19267586471391,
+    "relative_path_power_l1": 0.14463542135516883
+  },
+  {
+    "field": [
+      0.25,
+      -0.1
+    ],
+    "full_ms": 174.38609200144128,
+    "linear_ms": 52.91831199974695,
+    "unmatched": 0,
+    "max_centroid_px": 143.4723338191311,
+    "relative_path_power_l1": 0.35167994206184067
+  }
+]

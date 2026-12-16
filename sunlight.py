@@ -12,6 +12,7 @@ from time import perf_counter
 import cv2 as cv
 import numpy as np
 
+from transport import RayBundle
 from canal import F, H, N, W, camera, display, key
 from wear import EFFECTS, LensSurface, light_surface, pupil_mask, surface
 from daylight import diffraction, illuminate
@@ -81,6 +82,27 @@ def finite_psf(kernel,points,source):
     return offset,np.maximum(out,0)
 
 
+def shade_halo(layer,source,mono,flux):
+    # Scalar spatial response times an RGB vector is exactly rank one.
+    x,y=source
+    r=mono.shape[0]//2
+    a,b=max(0,int(x)-r-1),min(layer.shape[1],int(x)+r+3)
+    d,e=max(0,int(y)-r-1),min(layer.shape[0],int(y)+r+3)
+    if a<b and d<e:
+        mat=np.float32([[1,0,x-a-r],[0,1,y-d-r]])
+        shifted=cv.warpAffine(mono,mat,(b-a,e-d))
+        layer[d:e,a:b]+=cv.transform(shifted,np.float32(flux).reshape(3,1))
+
+
+def integrate_core(layer,kernel,exposures,scale):
+    # Translation and convolution commute. Group equal integer origins so
+    # even the finite support crop is identical to the per-sample version.
+    for origin,parts in exposures.items():
+        points=tuple(np.concatenate(axis) for axis in zip(*parts))
+        pos,core=finite_psf(kernel,points,origin)
+        illuminate(layer,pos,core,scale)
+
+
 def cached_key(job):
     params,folder=job
     if folder is None:
@@ -106,7 +128,7 @@ def render(args):
         raise ValueError('Expected a float RGB panorama')
     sky,(sy,sx),latitude,directions=separate(hdr[:,:,::-1])
     h,w=sky.shape[:2]
-    keys=list(range(0,N,6))+[N-1]
+    keys=list(range(0,N-1,args.key_step))+[N-1]
     levels=tuple(getattr(args,e) for e in EFFECTS)
     compare=args.compare_surface
     lens=LensSurface((H,W),args.seed) if compare or any(levels) else None
@@ -128,6 +150,8 @@ def render(args):
         texture=surface((H,W),args.dirt,args.scratches,args.seed)
     kernel=diffraction(rotation=12,transmission=mask)
     wings=halo()
+    if args.transport:
+        wings=wings[:,:,0].copy()
     y,x=np.mgrid[:H,:W].astype('f')
     u,v=(x-W/2)/F,(H/2-y)/F
     if args.fast:
@@ -145,14 +169,23 @@ def render(args):
             acc=np.zeros((H,W,3),'f')
             energy=0.
             weights={}
+            exposures={}
+            if args.transport and frame%8==0:
+                anchor=camera(frame+3.5,latitude)[1]
+                bundle=RayBundle(u,v,anchor)
             delta=np.zeros_like(acc) if bare is not None else 0.
             for k in range(args.samples):
                 t=frame+((k+.5)/args.samples-.5)*args.shutter/360
                 yaw,pitch,source,depth=camera(t,latitude)
-                forward=np.cos(pitch)-v*np.sin(pitch)
-                up=np.sin(pitch)+v*np.cos(pitch)
-                mx=sx+(np.arctan2(u,forward)-yaw)*w/(2*np.pi)
-                my=h*(.5-np.arctan2(up,np.hypot(u,forward))/np.pi)-.5
+                if args.transport:
+                    lon,lat=bundle.angles(yaw,pitch)
+                    mx=sx+lon*w/(2*np.pi)
+                    my=h*(.5-lat/np.pi)-.5
+                else:
+                    forward=np.cos(pitch)-v*np.sin(pitch)
+                    up=np.sin(pitch)+v*np.cos(pitch)
+                    mx=sx+(np.arctan2(u,forward)-yaw)*w/(2*np.pi)
+                    my=h*(.5-np.arctan2(up,np.hypot(u,forward))/np.pi)-.5
                 if args.fast:
                     mx=cv.remap(mx.astype('f'),*grid,cv.INTER_LINEAR)
                     my=cv.remap(my.astype('f'),*grid,cv.INTER_LINEAR)
@@ -160,10 +193,16 @@ def render(args):
                 points=disc(directions,yaw,pitch)
                 total=points[2].sum(axis=0)
                 energy+=total.mean()
-                pos,core=finite_psf(kernel,points,source)
-                illuminate(plate,pos,core,1-args.scatter)
-                illuminate(plate,source,wings,total*args.scatter)
-                j=min(max(0,int(t//6)),len(keys)-2)
+                if args.transport:
+                    origin=tuple(np.rint(source).astype(int))
+                    exposures.setdefault(origin,[]).append(points)
+                else:
+                    pos,core=finite_psf(kernel,points,source)
+                    illuminate(plate,pos,core,1-args.scatter)
+                if args.scatter:
+                    shade=shade_halo if args.transport else illuminate
+                    shade(plate,source,wings,total*args.scatter)
+                j=min(max(0,int(t//args.key_step)),len(keys)-2)
                 f=np.clip((t-keys[j])/(keys[j+1]-keys[j]),0,1)
                 if args.fast:
                     # Integrate RGB coefficients before touching the full-frame layers.
@@ -178,6 +217,8 @@ def render(args):
                 if texture is not None:
                     light_surface(plate,texture,source,total,(x,y))
                 acc+=plate
+            if exposures:
+                integrate_core(acc,kernel,exposures,1-args.scatter)
             for idx,rgb in weights.items():
                 acc+=cv.multiply(layers[idx],tuple(map(float,rgb)))
                 if bare is not None:
@@ -224,7 +265,11 @@ if __name__=='__main__':
     for name in EFFECTS:
         parser.add_argument('--'+name,type=float,default=0.)
     parser.add_argument('--compare-surface',action='store_true')
+    parser.add_argument('--transport',action='store_true',help='Reuse ray derivatives and group solar footprints')
+    parser.add_argument('--key-step',type=int,default=6,help='Ghost tracing interval in frames')
     args=parser.parse_args()
+    if not 1<=args.key_step<N:
+        parser.error('Invalid ghost interval')
     if not all(0<=getattr(args,e)<=1 for e in EFFECTS):
         parser.error('Surface amounts must lie in [0,1]')
     if args.compare_surface and any(getattr(args,e) for e in EFFECTS):

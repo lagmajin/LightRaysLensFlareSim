@@ -1,0 +1,37 @@
+{
+  "trials": [
+    {
+      "transport": false,
+      "render_s": 17.521580970000286,
+      "setup_s": 1.2293744630005676
+    },
+    {
+      "transport": true,
+      "render_s": 13.22258319499997,
+      "setup_s": 0.9755336500002159
+    },
+    {
+      "transport": true,
+      "render_s": 13.320854925001186,
+      "setup_s": 0.805831716999819
+    },
+    {
+      "transport": false,
+      "render_s": 16.952929063998454,
+      "setup_s": 0.930082360000597
+    },
+    {
+      "transport": false,
+      "render_s": 19.11876964700059,
+      "setup_s": 1.3847734849987319
+    },
+    {
+      "transport": true,
+      "render_s": 12.585598548001144,
+      "setup_s": 0.9317283149994182
+    }
+  ],
+  "baseline_s": 17.521580970000286,
+  "transport_s": 13.22258319499997,
+  "speedup": 1.325125409430281
+}

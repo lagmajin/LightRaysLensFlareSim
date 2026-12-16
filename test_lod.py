@@ -41,6 +41,30 @@ class TemporalTests(unittest.TestCase):
         np.testing.assert_array_equal(power(np.array([i**3]) for i in range(10)),np.zeros(10))
         np.testing.assert_array_equal(power(np.array([i**4]) for i in range(10)),np.full(10,576))
 
+    def test_reduced_budget_round_trip(self):
+        with tempfile.TemporaryDirectory() as folder,patch.object(path,'SHAPE',(2,3,3)):
+            model=Path(folder)/'path.npz'
+            for budget in (48,60):
+                nodes=adaptive_nodes(.5,budget)
+                self.assertEqual(nodes.size,budget)
+                self.assertLessEqual(np.diff(nodes).max(),MAX_GAP)
+                self.assertLessEqual(nodes[1],2)
+                self.assertGreaterEqual(nodes[-2],147)
+                fields=np.ones((budget,2,3,3),np.float16)
+                np.savez(model,nodes=nodes,fields=fields,signature=path.signature(.5))
+                loaded=path.OpticalPath(model,.5)
+                np.testing.assert_array_equal(loaded.nodes,nodes)
+                for t in (1,75.5,148):
+                    np.testing.assert_allclose(loaded.evaluate(t)*path.SCALE,1,atol=1e-6)
+                np.savez(model,nodes=nodes,fields=fields[:-1],signature=path.signature(.5))
+                with self.assertRaises(ValueError):
+                    path.OpticalPath(model,.5)
+
+    def test_invalid_budget(self):
+        for adaptive,budget in ((False,48),(True,47),(True,77)):
+            with self.assertRaises(ValueError):
+                path.compile_path(.5,None,adaptive=adaptive,budget=budget)
+
     def test_model_nodes(self):
         with tempfile.TemporaryDirectory() as folder,patch.object(path,'SHAPE',(2,3,3)):
             model=Path(folder)/'path.npz'

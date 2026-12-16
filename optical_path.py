@@ -53,12 +53,17 @@ def sample(job):
     return (small*SCALE).astype(np.float16)
 
 
-def compile_path(latitude,path,adaptive=False):
+BUDGETS=(48,60,76)
+
+
+def compile_path(latitude,path,adaptive=False,budget=76):
+    if budget not in BUDGETS or (not adaptive and budget!=76):
+        raise ValueError('Reduced budgets require adaptive mode and 48 or 60 nodes')
     start=perf_counter()
     nodes=knots()
     if adaptive:
         from temporal_lod import adaptive_nodes
-        nodes=adaptive_nodes(latitude,len(nodes))
+        nodes=adaptive_nodes(latitude,budget)
     with ProcessPoolExecutor(4) as pool:
         fields=np.stack(list(pool.map(sample,[(int(i),latitude) for i in nodes])))
     if not np.isfinite(fields).all():
@@ -76,7 +81,7 @@ class OpticalPath:
                 raise ValueError('Camera path or optical model changed. Recompile.')
             if 'nodes' in data:
                 nodes=data['nodes']
-                if (nodes.dtype.kind!='i' or nodes.shape!=self.nodes.shape or nodes[0]!=0
+                if (nodes.dtype.kind!='i' or nodes.ndim!=1 or nodes.size not in BUDGETS or nodes[0]!=0
                     or nodes[-1]!=N-1 or np.any(nodes<0) or np.any(nodes>=N)
                     or np.any(np.diff(nodes)<=0)):
                     raise ValueError('Invalid temporal nodes')
@@ -101,7 +106,10 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('hdr')
     parser.add_argument('output')
-    parser.add_argument('--adaptive',action='store_true',help='Redistribute the 76 trace times')
+    parser.add_argument('--adaptive',action='store_true',help='Redistribute trace times')
+    parser.add_argument('--budget',type=int,choices=BUDGETS,default=76)
     args=parser.parse_args()
+    if not args.adaptive and args.budget!=76:
+        parser.error('--budget 48 or 60 requires --adaptive')
     lat=separate(cv.imread(args.hdr,-1)[:,:,::-1])[2]
-    print(json.dumps(compile_path(lat,args.output,args.adaptive)))
+    print(json.dumps(compile_path(lat,args.output,args.adaptive,args.budget)))

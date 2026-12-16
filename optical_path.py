@@ -53,15 +53,18 @@ def sample(job):
     return (small*SCALE).astype(np.float16)
 
 
-def compile_path(latitude,path):
+def compile_path(latitude,path,adaptive=False):
     start=perf_counter()
     nodes=knots()
+    if adaptive:
+        from temporal_lod import adaptive_nodes
+        nodes=adaptive_nodes(latitude,len(nodes))
     with ProcessPoolExecutor(4) as pool:
         fields=np.stack(list(pool.map(sample,[(int(i),latitude) for i in nodes])))
     if not np.isfinite(fields).all():
         raise ValueError('Optical field overflow')
     with open(path,'xb') as f:
-        np.savez(f,signature=signature(latitude),fields=fields)
+        np.savez(f,signature=signature(latitude),fields=fields,nodes=nodes)
     return dict(seconds=perf_counter()-start,bytes=Path(path).stat().st_size,knots=len(nodes))
 
 
@@ -71,6 +74,13 @@ class OpticalPath:
         with np.load(path,allow_pickle=False) as data:
             if data['signature'].item()!=signature(latitude):
                 raise ValueError('Camera path or optical model changed. Recompile.')
+            if 'nodes' in data:
+                nodes=data['nodes']
+                if (nodes.dtype.kind!='i' or nodes.shape!=self.nodes.shape or nodes[0]!=0
+                    or nodes[-1]!=N-1 or np.any(nodes<0) or np.any(nodes>=N)
+                    or np.any(np.diff(nodes)<=0)):
+                    raise ValueError('Invalid temporal nodes')
+                self.nodes=nodes.astype(int)
             self.fields=data['fields']
         if (self.fields.shape!=(len(self.nodes),*SHAPE) or self.fields.dtype!=np.float16
             or not np.isfinite(self.fields).all() or self.fields.min()<0):
@@ -91,6 +101,7 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('hdr')
     parser.add_argument('output')
+    parser.add_argument('--adaptive',action='store_true',help='Redistribute the 76 trace times')
     args=parser.parse_args()
     lat=separate(cv.imread(args.hdr,-1)[:,:,::-1])[2]
-    print(json.dumps(compile_path(lat,args.output)))
+    print(json.dumps(compile_path(lat,args.output,args.adaptive)))

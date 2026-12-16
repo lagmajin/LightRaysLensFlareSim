@@ -66,3 +66,36 @@ void develop(uint8_t *out, const float *src, int n, float gain, float scatter,
         out[i]=codes[index]+(bits>=cut[index]);
     }
 }
+
+// Three response values for one color channel, encoded in one 32-bit word.
+// The table includes gain and scatter, so the hot loop has no multiplies.
+void develop_packed(uint8_t *out, const uint32_t *src, int n, const float *table,
+                    const uint8_t *codes, const uint32_t *cut, int threads) {
+    #pragma omp parallel for schedule(static) num_threads(threads)
+    for (int i=0;i<n;i++) {
+        uint32_t word=src[i];
+        float z=table[word&2047]+table[2048+((word>>11)&2047)]+table[4096+(word>>22)];
+        uint32_t bits;
+        memcpy(&bits,&z,4);
+        unsigned index=bits>>16;
+        out[i]=codes[index]+(bits>=cut[index]);
+    }
+}
+
+// Code zero denotes exact zero. Reserve 31 exponent bands plus one partial band.
+static inline uint32_t quantize(float x,int shift,int bias,int maxcode) {
+    uint32_t bits;
+    memcpy(&bits,&x,4);
+    int q=(int)((bits+(1u<<(shift-1)))>>shift)-(bias<<(23-shift))+1;
+    if (!(x>0)) return 0;
+    if (q<1) return x>=ldexpf(1.f,bias-128);
+    return q>maxcode ? maxcode : q;
+}
+
+void pack_response(uint32_t *out, const float *src, int n, int threads) {
+    #pragma omp parallel for schedule(static) num_threads(threads)
+    for (int i=0;i<n;i++)
+        out[i]=quantize(src[i],17,111,2047)
+             | (quantize(src[i+n],17,111,2047)<<11)
+             | (quantize(src[i+2*n],18,97,1023)<<22);
+}

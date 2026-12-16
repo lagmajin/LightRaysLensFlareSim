@@ -37,7 +37,38 @@ class Fused:
         self.lib.gather.argtypes=[p,p,p,i,i,i,i,i,f,i]
         self.lib.encode.argtypes=[p,p,i,f,p,p,i]
         self.lib.develop.argtypes=[p,p,i,f,f,p,p,i]
+        self.lib.pack_response.argtypes=[p,p,i,i]
+        self.lib.develop_packed.argtypes=[p,p,i,p,p,p,i]
+        self.lib.pack_response.restype=self.lib.develop_packed.restype=None
         self.lib.gather.restype=self.lib.encode.restype=self.lib.develop.restype=None
+
+    def pack(self,planes):
+        if (planes.ndim!=4 or planes.shape[0]!=3 or planes.shape[-1]!=3
+            or planes.size>=2**31 or not planes.flags.c_contiguous
+            or planes.dtype!=np.float32):
+            raise ValueError('Expected three contiguous RGB float planes')
+        out=np.empty(planes.shape[1:],'uint32')
+        self.lib.pack_response(out.ctypes.data,planes.ctypes.data,out.size,self.threads)
+        return out
+
+    def packed_decoder(self,gain,scatter):
+        if not 0<=gain<=10000 or not 0<=scatter<=1:
+            raise ValueError('Invalid controls')
+        def values(count,shift,bias):
+            bits=np.arange(count-1,dtype=np.uint32)<<shift
+            return np.r_[np.float32(0),(bits+(bias<<23)).view('f')]
+        base=values(2048,17,111)
+        ghost=values(1024,18,97)
+        table=np.concatenate((base*(1-scatter),base*scatter,ghost*gain)).astype('f')
+        def decode(words):
+            if (words.dtype!=np.uint32 or words.ndim!=3 or words.shape[-1]!=3
+                or words.size>=2**31 or not words.flags.c_contiguous):
+                raise ValueError('Expected contiguous packed RGB')
+            out=np.empty(words.shape,'uint8')
+            self.lib.develop_packed(out.ctypes.data,words.ctypes.data,out.size,
+                table.ctypes.data,self.codes.ctypes.data,self.cut.ctypes.data,self.threads)
+            return out
+        return decode
 
     def develop(self,planes,gain,scatter):
         if (not 0<=gain<=10000 or not 0<=scatter<=1 or planes.ndim!=4

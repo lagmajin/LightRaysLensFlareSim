@@ -144,3 +144,11 @@ python night_video.py input.mp4 output.mp4 --field 5 --finite --blades 7 --rotat
 ```
 
 どちらも `--field 3`、`--field 5`、`--field 9` で縦横の格子数を指定できる。初回に格子点ごとの回折像を計算する。通常の動画では入力の明部から光源を推定する。省略時は従来の位置によらない回折像を使う。
+
+### 広場を横切る視差と肉眼の順応
+
+```sh
+python plaza_walk.py .artifacts/hdri/vignaioli_night_2k.hdr eye.mp4 --compare walk-ab.mp4
+```
+
+[広場専用の横移動デモ](docs/night-hdr.md#広場での横移動)は左に固定露出のカメラ、右に眼内散乱と明暗順応の近似を表示する。単独出力は右側の映像。通常の動画処理には影響しない。

@@ -1,0 +1,194 @@
+{
+  "ghost": {
+    "trials": [
+      {
+        "isa": "avx2",
+        "seconds": 1.60801470899969,
+        "raw": {
+          "seconds": [
+            1.504210052000417,
+            1.7614466909981275,
+            1.60801470899969
+          ],
+          "linear_sha256": "9f4db1b5e58355a5f0720733e921bcf7899797907cb5675f034df5c49e7b30f0"
+        }
+      },
+      {
+        "isa": "avx512",
+        "seconds": 1.416622181997809,
+        "raw": {
+          "seconds": [
+            1.416622181997809,
+            1.3338536060000479,
+            1.4206286359985825
+          ],
+          "linear_sha256": "9f4db1b5e58355a5f0720733e921bcf7899797907cb5675f034df5c49e7b30f0"
+        }
+      },
+      {
+        "isa": "avx512",
+        "seconds": 1.5023272460020962,
+        "raw": {
+          "seconds": [
+            1.604085433002183,
+            1.5023272460020962,
+            1.451234182997723
+          ],
+          "linear_sha256": "9f4db1b5e58355a5f0720733e921bcf7899797907cb5675f034df5c49e7b30f0"
+        }
+      },
+      {
+        "isa": "avx2",
+        "seconds": 1.6130632410022372,
+        "raw": {
+          "seconds": [
+            1.6635974229975545,
+            1.6130632410022372,
+            1.4782554430021264
+          ],
+          "linear_sha256": "9f4db1b5e58355a5f0720733e921bcf7899797907cb5675f034df5c49e7b30f0"
+        }
+      },
+      {
+        "isa": "avx512",
+        "seconds": 1.4347561379981926,
+        "raw": {
+          "seconds": [
+            1.3769743339980778,
+            1.4347561379981926,
+            1.4814567629982776
+          ],
+          "linear_sha256": "9f4db1b5e58355a5f0720733e921bcf7899797907cb5675f034df5c49e7b30f0"
+        }
+      },
+      {
+        "isa": "avx2",
+        "seconds": 1.4331196130005992,
+        "raw": {
+          "seconds": [
+            1.4331196130005992,
+            1.3996686710015638,
+            1.6594628210004885
+          ],
+          "linear_sha256": "9f4db1b5e58355a5f0720733e921bcf7899797907cb5675f034df5c49e7b30f0"
+        }
+      },
+      {
+        "isa": "avx2",
+        "seconds": 1.643626294000569,
+        "raw": {
+          "seconds": [
+            1.5534706649996224,
+            1.8139191419977578,
+            1.643626294000569
+          ],
+          "linear_sha256": "9f4db1b5e58355a5f0720733e921bcf7899797907cb5675f034df5c49e7b30f0"
+        }
+      },
+      {
+        "isa": "avx512",
+        "seconds": 1.4532955489994492,
+        "raw": {
+          "seconds": [
+            1.4525796359994274,
+            1.4532955489994492,
+            1.552078483000514
+          ],
+          "linear_sha256": "9f4db1b5e58355a5f0720733e921bcf7899797907cb5675f034df5c49e7b30f0"
+        }
+      }
+    ],
+    "median_s": {
+      "avx2": 1.6105389750009635,
+      "avx512": 1.444025843498821
+    }
+  },
+  "movie": {
+    "trials": [
+      {
+        "isa": "avx2",
+        "seconds": 16.158492760998342,
+        "raw": {
+          "wall_s": 16.158492760998342,
+          "parent_peak_mib": 223.35546875,
+          "retained_keys": 7,
+          "rgb_sha256": "6730b2ddce4f4bdb390ffcf2ef1dc962f9a9ba99bff8705f808aa807e1266a18"
+        }
+      },
+      {
+        "isa": "avx512",
+        "seconds": 15.788535022998985,
+        "raw": {
+          "wall_s": 15.788535022998985,
+          "parent_peak_mib": 220.0390625,
+          "retained_keys": 7,
+          "rgb_sha256": "6730b2ddce4f4bdb390ffcf2ef1dc962f9a9ba99bff8705f808aa807e1266a18"
+        }
+      },
+      {
+        "isa": "avx512",
+        "seconds": 14.907301401999575,
+        "raw": {
+          "wall_s": 14.907301401999575,
+          "parent_peak_mib": 219.1953125,
+          "retained_keys": 7,
+          "rgb_sha256": "6730b2ddce4f4bdb390ffcf2ef1dc962f9a9ba99bff8705f808aa807e1266a18"
+        }
+      },
+      {
+        "isa": "avx2",
+        "seconds": 15.87597900900073,
+        "raw": {
+          "wall_s": 15.87597900900073,
+          "parent_peak_mib": 215.85546875,
+          "retained_keys": 7,
+          "rgb_sha256": "6730b2ddce4f4bdb390ffcf2ef1dc962f9a9ba99bff8705f808aa807e1266a18"
+        }
+      },
+      {
+        "isa": "avx512",
+        "seconds": 15.689051084998937,
+        "raw": {
+          "wall_s": 15.689051084998937,
+          "parent_peak_mib": 218.28125,
+          "retained_keys": 7,
+          "rgb_sha256": "6730b2ddce4f4bdb390ffcf2ef1dc962f9a9ba99bff8705f808aa807e1266a18"
+        }
+      },
+      {
+        "isa": "avx2",
+        "seconds": 15.629520890001004,
+        "raw": {
+          "wall_s": 15.629520890001004,
+          "parent_peak_mib": 224.01171875,
+          "retained_keys": 7,
+          "rgb_sha256": "6730b2ddce4f4bdb390ffcf2ef1dc962f9a9ba99bff8705f808aa807e1266a18"
+        }
+      },
+      {
+        "isa": "avx2",
+        "seconds": 15.916752742999961,
+        "raw": {
+          "wall_s": 15.916752742999961,
+          "parent_peak_mib": 215.59375,
+          "retained_keys": 7,
+          "rgb_sha256": "6730b2ddce4f4bdb390ffcf2ef1dc962f9a9ba99bff8705f808aa807e1266a18"
+        }
+      },
+      {
+        "isa": "avx512",
+        "seconds": 16.915501128998585,
+        "raw": {
+          "wall_s": 16.915501128998585,
+          "parent_peak_mib": 218.91015625,
+          "retained_keys": 7,
+          "rgb_sha256": "6730b2ddce4f4bdb390ffcf2ef1dc962f9a9ba99bff8705f808aa807e1266a18"
+        }
+      }
+    ],
+    "median_s": {
+      "avx2": 15.896365876000345,
+      "avx512": 15.738793053998961
+    }
+  }
+}

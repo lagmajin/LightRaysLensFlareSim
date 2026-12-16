@@ -185,6 +185,7 @@ def _render(args,capture,basis,resources):
     if tracer!='numpy':
         import bundle_trace
         bundle_trace.library()
+        native_mode=bundle_trace.simd_mode()
     correction=getattr(args,'spectral_filter','none')
     if correction!='none' and (TRACERS[tracer]==1 or compare or args.peeling):
         raise ValueError('Spectral restoration requires split3 or split4 with a fixed 100 nm film')
@@ -195,6 +196,7 @@ def _render(args,capture,basis,resources):
         names=['canal.py','lens.py']
         if tracer!='numpy':
             digest.update(tracer.encode())
+            digest.update(bytes([native_mode]))
             names.extend(['bundle_trace.py','ray_bundle.c','ray_bundle.so'])
         for name in names:
             digest.update(Path(__file__).with_name(name).read_bytes())

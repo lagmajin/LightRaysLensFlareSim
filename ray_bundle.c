@@ -58,8 +58,14 @@ __attribute__((target("avx2")))
 static void vectorized(const Batch *a,Hits *b,int n,double v,double r,double f,double eta) {
     intersections(a,b,n,v,r,f,eta);
 }
+__attribute__((target("avx512f,prefer-vector-width=512")))
+static void wide(const Batch *a,Hits *b,int n,double v,double r,double f,double eta) {
+    intersections(a,b,n,v,r,f,eta);
+}
+int bundle_avx512(void) { return !!__builtin_cpu_supports("avx512f"); }
 int bundle_avx2(void) { return !!__builtin_cpu_supports("avx2"); }
 #else
+int bundle_avx512(void) { return 0; }
 int bundle_avx2(void) { return 0; }
 #endif
 
@@ -187,7 +193,13 @@ int trace_sparse(double *image,int32_t *lit,double *total,const double *rgb,int 
              .stop=stop,.inner2=stop*stop,.outer2=outer*outer,.scale=scale,.sensor=sensor,
              .intersect=portable};
 #if defined(__x86_64__) && defined(__GNUC__)
-    if(simd && bundle_avx2()) s.intersect=vectorized;
+    if(simd==1 && bundle_avx2()) s.intersect=vectorized;
+    if(simd==2) {
+        if(!bundle_avx512()) return -3;
+        s.intersect=wide;
+    }
+#else
+    if(simd==2) return -3;
 #endif
     s.stack=malloc(DEPTH*sizeof(Branch));
     if(!s.stack) return -2;

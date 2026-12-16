@@ -1,5 +1,6 @@
 """Batched version of the air-spaced triplet, using the same surface itinerary."""
 import ctypes as ct
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -8,6 +9,16 @@ import numpy as np
 
 from lens import (FOCAL,PAIRS,SENSOR,STOP_SCALE,SURFACES,film_reflectance,
                   indices,samples,steps)
+
+
+def simd_mode(enabled=True):
+    if not enabled:
+        return 0
+    if os.environ.get('LUMA_EXPERIMENTAL_AVX512')=='1':
+        if not library().bundle_avx512():
+            raise RuntimeError('Experimental tracing requires AVX-512F')
+        return 2
+    return 1
 
 
 @lru_cache(maxsize=1)
@@ -70,6 +81,7 @@ def materials(nm,film_nm,intervals):
 def layer(shape,source,*,count=98304,bands=9,fstop=11.,blades=7,rotation=12.,
           film_nm=100.,strata=1,intervals=2048,simd=True,pairs=PAIRS):
     """Integrate nonnegative radiance over the sensor, before the outer 7 px blur."""
+    mode=simd_mode(simd)
     h,w=shape
     if np.iscomplexobj(source):
         raise ValueError('Source coordinates must be real')
@@ -107,7 +119,7 @@ def layer(shape,source,*,count=98304,bands=9,fstop=11.,blades=7,rotation=12.,
         status=library().trace_sparse(image.ctypes.data,lit.ctypes.data,total.ctypes.data,
             rgb.ctypes.data,w,h,x.ctypes.data,y.ctypes.data,len(x),
             direction.ctypes.data,nodes.ctypes.data,len(nodes),geom.ctypes.data,media.ctypes.data,
-            tables.ctypes.data,intervals,normals.ctypes.data,blades,stop,outer,scale,SENSOR,int(simd))
+            tables.ctypes.data,intervals,normals.ctypes.data,blades,stop,outer,scale,SENSOR,mode)
         if status:
             raise RuntimeError(f'Bundle tracer failed ({status})')
         norm+=rgb

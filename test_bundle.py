@@ -1,5 +1,6 @@
 """Geometry, spectral energy, native ABI and cache regression tests."""
 from pathlib import Path
+import os
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -14,6 +15,18 @@ from sunlight import prepared_key
 
 
 class BundleTests(unittest.TestCase):
+    def test_simd_opt_in(self):
+        with patch.dict(os.environ,LUMA_EXPERIMENTAL_AVX512='0'), patch.object(bundle,'library') as lib:
+            self.assertEqual(bundle.simd_mode(),1)
+            lib.assert_not_called()
+            os.environ['LUMA_EXPERIMENTAL_AVX512']='1'
+            self.assertEqual(bundle.simd_mode(False),0)
+            lib.return_value.bundle_avx512.return_value=0
+            with self.assertRaisesRegex(RuntimeError,'AVX-512F'):
+                bundle.simd_mode()
+            lib.return_value.bundle_avx512.return_value=1
+            self.assertEqual(bundle.simd_mode(),2)
+
     def test_prefix_tree(self):
         tree=bundle.tree()
         paths=[]
@@ -66,6 +79,18 @@ class BundleTests(unittest.TestCase):
 
 @unittest.skipUnless(Path(__file__).with_name('ray_bundle.so').exists(),'make ray_bundle.so')
 class NativeTests(unittest.TestCase):
+    def test_experimental_width(self):
+        lib=bundle.library()
+        if not (lib.bundle_avx2() and lib.bundle_avx512()):
+            self.skipTest('Needs both instruction sets')
+        for count,strata in [(4099,1),(12288,3),(12288,4)]:
+            for source in [(96,54),(-5,22)]:
+                with patch.dict(os.environ,LUMA_EXPERIMENTAL_AVX512='0'):
+                    ref=bundle.layer((108,192),source,count=count,strata=strata)
+                with patch.dict(os.environ,LUMA_EXPERIMENTAL_AVX512='1'):
+                    wide=bundle.layer((108,192),source,count=count,strata=strata)
+                np.testing.assert_array_equal(wide,ref)
+
     def test_all_paths(self):
         # Verify the complete and individual branches against the NumPy tracer.
         for pos in [(96,54),(28,40),(213,-7)]:

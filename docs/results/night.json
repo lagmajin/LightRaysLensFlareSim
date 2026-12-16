@@ -1,0 +1,18 @@
+[
+  {
+    "detected": 150,
+    "frames": 150,
+    "mean_px": 1.6391540774103455,
+    "max_px": 1.8038487696413763,
+    "restarts": 0,
+    "peak_step_over_mean": 0.023974233533800224
+  },
+  {
+    "detected": 150,
+    "frames": 150,
+    "mean_px": 1.3386449600750931,
+    "max_px": 1.5670332432751957,
+    "restarts": 0,
+    "peak_step_over_mean": 0.05527908563296798
+  }
+]

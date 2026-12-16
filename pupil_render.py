@@ -30,14 +30,18 @@ class RayScene:
 
     def integrate(self,table,center,clip=.62,threads=3):
         rays=np.ascontiguousarray(table,'d')
-        if rays.ndim!=2 or rays.shape[1]!=6 or not 1<=len(rays)<=1048576:
-            raise ValueError('Expected one row of six coordinates per ray')
+        if rays.ndim==2:
+            rays=rays[None,:,:]
+        if (rays.ndim!=3 or len(rays) not in (1,3) or rays.shape[2]!=6
+                or not 1<=rays.shape[1]<=1048576):
+            raise ValueError('Expected a shared table or RGB tables of six coordinates per ray')
         h,w=self.bg.shape[1]-2*self.pad,self.bg.shape[2]-2*self.pad
         out=np.empty((3,h,w),'f')
         for c in range(3):
+            table_c=rays[c if len(rays)==3 else 0]
             code=_plane()(self.bg[c].ctypes.data,self.fg[c].ctypes.data,out[c].ctypes.data,
                           w,h,self.pad,self.fg.shape[2]-3,center,-(center-w/2)*NEAR/FAR,
-                          rays.ctypes.data,len(rays),clip,threads)
+                          table_c.ctypes.data,len(table_c),clip,threads)
             if code:
                 raise ValueError(f'Invalid ray geometry or empty pupil ({code})')
         return out.transpose(1,2,0).copy()
@@ -45,5 +49,7 @@ class RayScene:
     def linear(self,focus,center,lens=Prescription(),count=2048,blades=0,rotation=12.,
                fstop=1.2,clip=.62,threads=3):
         points=pupil(count,blades,rotation)
-        rays=np.column_stack((points,*lens.rays(points,focus,fstop)))
+        channels=(0,1,2) if lens.axial else (1,)
+        rays=np.stack([np.column_stack((points,*lens.rays(points,focus,fstop,c)))
+                       for c in channels])
         return self.integrate(rays,center,clip,threads)

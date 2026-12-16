@@ -116,11 +116,11 @@ def render(args):
         raise ValueError('Expected Zwinger Night 2K HDR')
     center=(222.,6.)
     exposure=.45
-    if args.rays or args.spherical:
+    if args.rays or args.spherical or args.axial:
         from pupil_render import RayScene
         from pupil_rays import Prescription
         scene=RayScene(project_background(a[:,:,::-1],center),brass(),PAD)
-        prescription=Prescription(spherical=args.spherical)
+        prescription=Prescription(spherical=args.spherical,axial=args.axial)
 
         def frame(focus,x):
             light=scene.linear(focus,x,prescription,args.rays or 4096,args.blades,args.rotation,
@@ -154,13 +154,17 @@ if __name__=='__main__':
     mode.add_argument('--rays',type=int,help='Disk samples before polygon clipping (default 4096 with aberration)')
     parser.add_argument('--spherical',type=float,default=0.,
                         help='Signed edge-to-axis longitudinal error in micrometres at f/1')
+    parser.add_argument('--axial',type=float,default=0.,
+                        help='Signed green-to-red focal separation in micrometres')
     args=parser.parse_args()
     if not (1<=args.fstop<=32 and 0<=args.clip<=1):
         parser.error('Expected fstop 1..32 and clip 0..1')
-    if args.strips is not None and (args.spherical or not 16<=args.strips<=2048):
+    if args.strips is not None and (args.spherical or args.axial or not 16<=args.strips<=2048):
         parser.error('Strips require an ideal aperture and 16..2048 subdivisions')
     if args.rays is not None and not 16<=args.rays<=1048576:
         parser.error('Expected 16..1048576 rays')
     if args.blades not in (0,*range(3,33)) or not np.isfinite(args.rotation):
         parser.error('Invalid aperture geometry')
+    if not (abs(args.spherical)<=1600 and abs(args.axial)<=600):
+        parser.error('Expected |spherical| <= 1600 and |axial| <= 600')
     render(args)

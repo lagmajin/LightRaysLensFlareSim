@@ -49,6 +49,15 @@ class RenderTests(unittest.TestCase):
             ref=reference(self.bg,self.fg,50,c,rays,clip)
             np.testing.assert_allclose(out,ref,atol=2e-6)
 
+    def test_rgb_planes(self):
+        points=pupil(127)
+        model=Prescription(spherical=-350,axial=150)
+        actual=self.scene.linear(.74,13.,model,count=127)
+        for c in range(3):
+            data=np.column_stack((points,*model.rays(points,.74,1.2,c)))
+            want=reference(self.bg,self.fg,50,13.,data,.62)
+            np.testing.assert_allclose(actual[:,:,c],want[:,:,c],atol=2e-6)
+
     def test_bad_inputs(self):
         for x in (np.nan,500.,-500.):
             with self.assertRaises(ValueError):

@@ -35,3 +35,13 @@ class PupilTests(unittest.TestCase):
                 Prescription(x)
         with self.assertRaises(ValueError):
             pupil(100,2)
+
+    def test_chromatic_fringe_reverses(self):
+        p=pupil(1000)
+        model=Prescription(axial=200)
+        def spread(index,focus,channel):
+            xy=model.rays(p,focus,1.2,channel)[index]
+            return np.sum(xy**2)
+        self.assertGreater(spread(0,NEAR,1),spread(0,NEAR,0))
+        self.assertLess(spread(1,FAR,1),spread(1,FAR,0))
+        np.testing.assert_allclose(model.error(p,2,0),.5*model.error(p,1,0))

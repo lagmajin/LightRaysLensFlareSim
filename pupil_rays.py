@@ -26,12 +26,17 @@ def pupil(count, blades=0, rotation=0.):
 class Prescription:
     # Longitudinal ray intercept difference in micrometres at f/1.
     spherical: float=0.
+    # Residual green-to-red focal separation of an illustrative achromat (um).
+    axial: float=0.
 
     def __post_init__(self):
         if not abs(self.spherical)<=1600:
             raise ValueError('Expected spherical aberration within 1600 micrometres')
 
-    def error(self,points,fstop):
+        if not abs(self.axial)<=600:
+            raise ValueError('Expected axial colour within 600 micrometres')
+
+    def error(self,points,fstop,channel=1):
         """Signed radial offset per unit pupil coordinate, in sensor pixels."""
         if not 1<=fstop<=32:
             raise ValueError('Expected f/1 to f/32')
@@ -39,10 +44,14 @@ class Prescription:
         # Primary longitudinal spherical aberration grows quadratically with
         # aperture radius. Balance at the minimum RMS spot for the full disk.
         shift=self.spherical*(rho2-2/3)/fstop**2
+        if channel not in (0,1,2):
+            raise ValueError('Expected RGB channel 0, 1 or 2')
+        # Red and blue have nearly coincident foci, leaving secondary colour.
+        shift=shift+self.axial*(-.5,.5,-.35)[channel]
         return shift/(2*fstop*PITCH*1e6)
 
-    def rays(self,points,focus,fstop=1.2):
+    def rays(self,points,focus,fstop=1.2,channel=1):
         if not NEAR<=focus<=FAR:
             raise ValueError('Focus outside the two reference planes')
-        error=self.error(points,fstop)
+        error=self.error(points,fstop,channel)
         return tuple(points*(radius(z,focus,fstop)+error)[:,None] for z in (FAR,NEAR))

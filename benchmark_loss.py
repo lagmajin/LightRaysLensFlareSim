@@ -26,7 +26,7 @@ def signed_errors(root,levels):
     return dict(min_signed=lo,max_signed=hi,peak_step=step)
 
 
-def measure(hdr,root,cache):
+def measure(hdr,root,cache,joint=False):
     root.mkdir(parents=True,exist_ok=False)
     display=s.display
     results={}
@@ -35,7 +35,7 @@ def measure(hdr,root,cache):
         output=str(root/f'check-{tag}.mp4')
         settings=argparse.Namespace(hdr=hdr,output=output,fast=True,transport=True,
             key_step=6,scatter=.004,gain=10,shutter=90,samples=4,seed=881,
-            halo_levels=levels,compare_surface=False,dirt=0,scratches=0,cache=cache,
+            halo_levels=0 if joint else levels,effect_levels=levels if joint else 0,compare_surface=False,dirt=0,scratches=0,cache=cache,
             **dict.fromkeys(s.EFFECTS,0.))
         log=io.StringIO()
         with open(output+'.rgb','xb') as raw:
@@ -55,6 +55,7 @@ def measure(hdr,root,cache):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
+    parser.add_argument('--joint',action='store_true')
     parser.add_argument('hdr')
     parser.add_argument('root',type=Path)
     parser.add_argument('cache')

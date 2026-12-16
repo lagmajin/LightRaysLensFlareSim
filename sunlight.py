@@ -13,6 +13,7 @@ import cv2 as cv
 import numpy as np
 
 from loss_budget import bounded_halo
+from pyramid import GhostPyramid
 from transport import RayBundle
 from canal import F, H, N, W, camera, display, key
 from wear import EFFECTS, LensSurface, light_surface, pupil_mask, surface
@@ -165,7 +166,18 @@ def render(args):
     peak=float(np.maximum(directions[2],0).sum(axis=0).max())*args.scatter
     wings=halo()
     original_radius=len(wings)//2
-    wings,loss,hard=bounded_halo(wings,peak,levels_limit)
+    plan=None
+    budget=getattr(args,'effect_levels',0)
+    if budget:
+        if not args.fast or bare is not None or levels_limit or lens is not None:
+            raise ValueError('Use --effect-levels with --fast and without halo or surface overrides')
+        flux_limit=np.maximum(directions[2],0).sum(axis=0)*args.gain
+        plan=GhostPyramid(layers,flux_limit,wings,peak,budget,args.samples)
+        wings,loss,hard=plan.halo
+        if plan.factor>1:
+            del layers
+    else:
+        wings,loss,hard=bounded_halo(wings,peak,levels_limit)
     if args.transport:
         wings=wings[:,:,0].copy()
     y,x=np.mgrid[:H,:W].astype('f')
@@ -234,6 +246,9 @@ def render(args):
                 acc+=plate
             if exposures:
                 integrate_core(acc,kernel,exposures,1-args.scatter)
+            if plan and plan.factor>1:
+                plan.add(acc,weights)
+                weights.clear()
             for idx,rgb in weights.items():
                 acc+=cv.multiply(layers[idx],tuple(map(float,rgb)))
                 if bare is not None:
@@ -260,6 +275,8 @@ def render(args):
         if p.wait():
             raise RuntimeError('Encoding failed')
     print(json.dumps(dict(samples=args.samples,frames=N,setup_s=ready-start,
+        ghost_scale=plan.factor if plan else 1,ghost_levels=plan.g if plan else 0,
+        detail_fraction=plan.fraction if plan else 0,
         halo_radius=len(wings)//2,hard_radius=hard,linear_loss_bound=loss,
         render_s=perf_counter()-ready,max_flux_step=float(np.max(np.abs(np.diff(flux)))/np.mean(flux)),
         solar_texels=len(directions[0]),incident_rgb=directions[2].sum(axis=0).tolist())))
@@ -271,6 +288,8 @@ if __name__=='__main__':
     parser.add_argument('output')
     parser.add_argument('--cache',help='Directory for reusable ghost layers')
     parser.add_argument('--fast',action='store_true',help='Interpolate projection on a four-pixel grid')
+    parser.add_argument('--effect-levels',type=int,default=0,choices=range(65),metavar='0..64',
+                        help='Joint halo and ghost display tolerance, requires --fast')
     parser.add_argument('--halo-levels',type=int,default=0,
                         help='Allowed halo loss in 8-bit display levels before surface effects (0..254)')
     parser.add_argument('--scatter',type=float,default=.025)

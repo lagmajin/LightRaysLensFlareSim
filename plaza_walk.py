@@ -76,7 +76,7 @@ class Plaza:
         return frame
 
 
-def ocular():
+def ocular(constricted=False):
     """Phenomenological glare model with irregular radial scatter and a soft core."""
     y,x=np.mgrid[-R:R+1,-R:R+1]
     d=np.hypot(x,y)
@@ -88,9 +88,11 @@ def ocular():
         streaks+=rng.uniform(.15,1)*np.exp((np.cos(phi-angle)-1)/(width**2+.55/(d*d+1)))
     wings=(.55+streaks)/(1+(d/5)**2)**1.43
     wings=soften_boundary(np.repeat(wings[:,:,None],3,axis=2))
-    core=np.exp(-.5*(d/1.55)**2)
+    sigma=1.12 if constricted else 1.55
+    scatter=.036 if constricted else .075
+    core=np.exp(-.5*(d/sigma)**2)
     core=np.repeat((core/core.sum())[:,:,None],3,axis=2)
-    return (.925*core+.075*wings).astype('f')
+    return ((1-scatter)*core+scatter*wings).astype('f')
 
 
 class Adaptation:
@@ -106,18 +108,87 @@ class Adaptation:
         return self.ev
 
     def view(self,linear,gaze,dt):
-        small=cv.resize(linear,(120,68),interpolation=cv.INTER_AREA)
-        luma=small@np.array([.213,.715,.072])
-        y,x=np.ogrid[:68,:120]
-        weight=np.exp(-.5*(((x+.5)*8-gaze[0])**2+((y+.5)*H/68-gaze[1])**2)/58**2)
-        level=np.sum(luma*weight)/weight.sum()
-        ev=self.update(level,dt)
+        ev=self.update(meter_level(linear,gaze),dt)
         return develop(linear,.41*2**(-ev))
 
 
-def frames(rgb,count=150,samples=4):
+
+class Retina:
+    """Quarter-scale history in gaze-relative coordinates, never shifted recursively."""
+    def __init__(self):
+        self.slow=np.zeros((H//2,W//2,3),'f')
+        self.fast=np.zeros_like(self.slow)
+
+    def update(self,linear,gaze,dt):
+        small=cv.resize(linear,(W//4,H//4),interpolation=cv.INTER_AREA).astype('f')
+        # Saturate the drive so a single HDR texel cannot leave an unbounded trace.
+        drive=small/(small+12.)
+        dx=(W-gaze[0])/4
+        dy=(H-gaze[1])/4
+        matrix=np.float32([[1,0,dx],[0,1,dy]])
+        stimulus=cv.warpAffine(drive,matrix,(W//2,H//2))
+        for state,rise,recovery in ((self.fast,.045,.095),(self.slow,.35,1.15)):
+            rate=np.where(stimulus>state,-np.expm1(-dt/rise),-np.expm1(-dt/recovery))
+            state+=(stimulus-state)*rate
+        def read(state):
+            patch=cv.warpAffine(state,matrix,(W//4,H//4),flags=cv.INTER_LINEAR|cv.WARP_INVERSE_MAP)
+            return cv.GaussianBlur(patch,(0,0),1.8)
+        slow=read(self.slow)
+        trail=np.maximum(read(self.fast)-cv.GaussianBlur(drive,(0,0),1.8),0)
+        # Short positive persistence, then reduced sensitivity at the exposed cones.
+        gain=2**(-1.25*slow)
+        return (cv.resize(gain,(W,H)),cv.resize(.48*trail,(W,H)))
+
+
+class VisualResponse:
+    def __init__(self):
+        self.meter=Adaptation()
+        self.retina=Retina()
+        self.diameter=5.6
+        self.signal=None
+
+    def pupil(self,ev,dt):
+        if self.signal is None:
+            self.signal=ev
+        self.signal+=(ev-self.signal)*(-np.expm1(-dt/.115))
+        target=5.6*2**(-.32*self.signal)
+        tau=.24 if target<self.diameter else 1.1
+        self.diameter+=(target-self.diameter)*(-np.expm1(-dt/tau))
+        return self.diameter
+
+    def view(self,wide,narrow,gaze,dt):
+        ev=self.meter.update(meter_level(wide,gaze),dt)
+        d=self.pupil(ev,dt)
+        fraction=np.clip((5.6-d)/1.72,0,1)
+        image=cv.addWeighted(wide,1-fraction,narrow,fraction,0)
+        area=(d/5.6)**2
+        gain,trail=self.retina.update(image*area,gaze,dt)
+        return develop((image*area+trail)*gain,.41*2**(-.36*ev))
+
+
+def meter_level(linear,gaze):
+    small=cv.resize(linear,(120,68),interpolation=cv.INTER_AREA)
+    luma=small@np.array([.213,.715,.072])
+    y,x=np.ogrid[:68,:120]
+    weight=np.exp(-.5*(((x+.5)*8-gaze[0])**2+((y+.5)*H/68-gaze[1])**2)/58**2)
+    return np.sum(luma*weight)/weight.sum()
+
+def fixation(t):
+    # Gaze follows the left lamp, then moves toward the paving.
+    look=np.clip((t-.52)/.22,0,1)
+    rise=np.clip((t-.08)/.18,0,1)
+    look=1-rise*rise*(3-2*rise)*(1-look*look*(3-2*look))
+    return ((370-offset(t)*F/WALL)*(1-look)+480*look,230+195*look)
+
+
+def frames(rgb,count=150,samples=4,visual=False):
+
     scene=Plaza(rgb)
-    camera=Lens((H,W),optics(7,2.,9.,.007))
+    if visual:
+        response=VisualResponse()
+        narrow=Lens((H,W),ocular(True))
+    else:
+        camera=Lens((H,W),optics(7,2.,9.,.007))
     eye=Lens((H,W),ocular())
     adapt=Adaptation()
     for i in range(count):
@@ -127,17 +198,18 @@ def frames(rgb,count=150,samples=4):
             dt=((j+.5)/samples-.5)*.5/(count-1)
             hdr+=scene.image(offset(t+dt))
         hdr/=samples
-        # Gaze follows the left lamp, then moves toward the paving.
-        look=np.clip((t-.52)/.22,0,1)
-        rise=np.clip((t-.08)/.18,0,1)
-        look=1-rise*rise*(3-2*rise)*(1-look*look*(3-2*look))
-        gaze=((370-offset(t)*F/WALL)*(1-look)+480*look,230+195*look)
-        perceived=adapt.view(eye.apply(hdr),gaze,1/FPS)
-        photo=develop(camera.apply(hdr*scene.falloff[:,:,None]),.22)
-        yield photo,perceived,adapt.ev
+        gaze=fixation(t)
+        wide=eye.apply(hdr)
+        perceived=adapt.view(wide,gaze,1/FPS)
+        if visual:
+            result=response.view(wide,narrow.apply(hdr),gaze,1/FPS)
+            yield perceived,result,response.diameter
+        else:
+            photo=develop(camera.apply(hdr*scene.falloff[:,:,None]),.22)
+            yield photo,perceived,adapt.ev
 
 
-def render(source,output,compare):
+def render(source,output,compare,visual=False):
     cv.setNumThreads(1)
     a=cv.imread(str(source),cv.IMREAD_UNCHANGED)
     if a is None or a.shape!=(1024,2048,3) or a.dtype!=np.float32:
@@ -150,12 +222,12 @@ def render(source,output,compare):
             return stack.enter_context(subprocess.Popen(cmd,stdin=subprocess.PIPE))
         main=writer(output,W)
         side=writer(compare,2*W) if compare else None
-        for i,(camera,eye,ev) in enumerate(frames(a[:,:,::-1])):
+        for i,(control,eye,metric) in enumerate(frames(a[:,:,::-1],visual=visual)):
             main.stdin.write(eye)
             if side:
-                side.stdin.write(np.hstack((camera,eye)))
+                side.stdin.write(np.hstack((control,eye)))
             if i%15==0 or i==149:
-                print(i,round(ev,3),flush=True)
+                print(i,'mm' if visual else 'EV',round(metric,3),flush=True)
     if main.returncode or (side and side.returncode):
         raise RuntimeError('Encoding failed')
 
@@ -164,5 +236,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source',type=Path)
     parser.add_argument('output',type=Path)
+    parser.add_argument('--visual',action='store_true',help='Model pupil and retinal history. Compare against global adaptation.')
     parser.add_argument('--compare',type=Path)
     render(**vars(parser.parse_args()))

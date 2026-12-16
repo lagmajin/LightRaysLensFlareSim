@@ -12,3 +12,4 @@ __pycache__/
 /ray_bundle.so
 
 /bokeh.so
+/pupil_native.so

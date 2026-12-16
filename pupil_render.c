@@ -1,0 +1,111 @@
+// Two-plane lens integration. Keep the current output row and the two
+// neighbouring source rows hot while sweeping a contiguous run of pixels.
+#include <math.h>
+#include <stdint.h>
+#include <stdlib.h>
+
+typedef struct {
+    int dx,dy;
+    float fx,fy;
+} Shift;
+
+typedef struct {
+    double u,v;
+    Shift back,front;
+    int left;
+    float edge;
+} Ray;
+
+static Shift shift(double x, double y) {
+    double ix=floor(x),iy=floor(y);
+    return (Shift){(int)ix,(int)iy,x-ix,y-iy};
+}
+
+static inline float sample(const float *p,int k,int stride,Shift s) {
+    float a=p[k]+s.fx*(p[k+1]-p[k]);
+    float b=p[k+stride]+s.fx*(p[k+stride+1]-p[k+stride]);
+    return a+s.fy*(b-a);
+}
+
+static inline void span(float *restrict out,const float *restrict p,int stride,
+                        Shift s,int start,int end) {
+    #pragma omp simd
+    for(int x=start;x<end;x++)
+        out[x]+=sample(p,x+s.dx,stride,s);
+}
+
+static inline int smaller(int a,int b){return a<b?a:b;}
+static inline int larger(int a,int b){return a>b?a:b;}
+
+static inline void edge_pixel(float *out,int x,const float *bg,const float *fg,
+                              int bw,int fw,const Ray *r,float alpha) {
+    out[x]+=alpha*sample(fg,x+r->front.dx,fw,r->front)
+           +(1.f-alpha)*sample(bg,x+r->back.dx,bw,r->back);
+}
+
+// Each row of the ray table contains pupil x,y and signed image offsets
+// (far x,y, near x,y). The Python binding supplies contiguous planar buffers.
+int plane(const float *bg,const float *fg,float *dst,int w,int h,int pad,
+          int post,double center,double backshift,const double *data,
+          int count,double clip,int threads) {
+    if(w<1||w>8192||h<1||h>8192||pad<2||pad>1024||post<2||post>8192||
+       !(center>=-w&&center<=2*w)||!(fabs(backshift)<pad)||
+       !(clip>=0&&clip<=1)||count<1||count>1048576||threads<1||threads>64)
+        return 1;
+    Ray *rays=malloc(sizeof(Ray)*count);
+    if(!rays)return 2;
+    for(int i=0;i<count;i++) {
+        const double *a=data+6*i;
+        if(!(a[0]*a[0]+a[1]*a[1]<=1.000001&&fabs(a[2]+backshift)<pad-1
+             &&fabs(a[3])<pad-1&&fabs(a[4])<pad-1&&fabs(a[5])<pad-1)) {
+            free(rays);
+            return 3;
+        }
+        double left=center-.5*post-a[4];
+        int l=(int)floor(left+.5);
+        rays[i]=(Ray){a[0],a[1],shift(pad+backshift+a[2],pad+a[3]),
+                      shift(1-left,pad+a[5]),l,l-left+.5};
+    }
+    int bw=w+2*pad,fw=post+3,empty=0;
+    #pragma omp parallel for schedule(static) num_threads(threads) reduction(|:empty)
+    for(int y=0;y<h;y++) {
+        float *out=dst+y*w;
+        int hits[8193]={0};
+        for(int x=0;x<w;x++)out[x]=0;
+        double v=clip*(2*y+1-h)/w;
+        for(int i=0;i<count;i++) {
+            const Ray *r=rays+i;
+            int start=0,end=w;
+            if(clip>0) {
+                double dv=v-r->v;
+                double z=1.12*1.12-dv*dv;
+                if(z<=0)continue;
+                double d=sqrt(z),scale=.5*w/clip;
+                double lo=(r->u-d)*scale+.5*(w-1);
+                double hi=(r->u+d)*scale+.5*(w-1);
+                if(lo>w-1||hi<0)continue;
+                if(lo>0)start=(int)ceil(lo);
+                if(hi<w-1)end=(int)floor(hi)+1;
+                if(start>=end)continue;
+            }
+            hits[start]++;
+            hits[end]--;
+            const float *b=bg+(y+r->back.dy)*bw;
+            const float *f=fg+(y+r->front.dy)*fw;
+            int l=r->left,rt=l+post;
+            span(out,b,bw,r->back,start,smaller(end,l));
+            span(out,f,fw,r->front,larger(start,l+1),smaller(end,rt));
+            span(out,b,bw,r->back,larger(start,rt+1),end);
+            if(start<=l&&l<end)edge_pixel(out,l,b,f,bw,fw,r,r->edge);
+            if(start<=rt&&rt<end)edge_pixel(out,rt,b,f,bw,fw,r,1.f-r->edge);
+        }
+        int n=0;
+        for(int x=0;x<w;x++){
+            n+=hits[x];
+            if(n)out[x]/=n;
+            else empty=1;
+        }
+    }
+    free(rays);
+    return empty?4:0;
+}

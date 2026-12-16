@@ -1,0 +1,49 @@
+"""Native integrator for arbitrary ray offsets from pupil_rays."""
+import ctypes as ct
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+
+from pupil_rays import pupil, Prescription
+from rack_focus import NEAR,FAR
+
+
+@lru_cache(maxsize=1)
+def _plane():
+    fn=ct.CDLL(str(Path(__file__).with_name('pupil_native.so'))).plane
+    fn.restype=ct.c_int
+    fn.argtypes=([ct.c_void_p]*3+[ct.c_int]*4+[ct.c_double]*2+
+                 [ct.c_void_p,ct.c_int,ct.c_double,ct.c_int])
+    return fn
+
+
+class RayScene:
+    def __init__(self,background,post,pad):
+        if (not isinstance(pad,int) or pad<2 or background.ndim!=3 or post.ndim!=3
+                or background.shape[0]!=post.shape[0] or background.shape[2]!=3
+                or post.shape[2]!=3 or post.shape[1]<5 or min(background.shape[:2])<=2*pad):
+            raise ValueError('Expected padded RGB background and a post with three guard columns')
+        self.bg=np.ascontiguousarray(background.transpose(2,0,1),'f')
+        self.fg=np.ascontiguousarray(post.transpose(2,0,1),'f')
+        self.pad=pad
+
+    def integrate(self,table,center,clip=.62,threads=3):
+        rays=np.ascontiguousarray(table,'d')
+        if rays.ndim!=2 or rays.shape[1]!=6 or not 1<=len(rays)<=1048576:
+            raise ValueError('Expected one row of six coordinates per ray')
+        h,w=self.bg.shape[1]-2*self.pad,self.bg.shape[2]-2*self.pad
+        out=np.empty((3,h,w),'f')
+        for c in range(3):
+            code=_plane()(self.bg[c].ctypes.data,self.fg[c].ctypes.data,out[c].ctypes.data,
+                          w,h,self.pad,self.fg.shape[2]-3,center,-(center-w/2)*NEAR/FAR,
+                          rays.ctypes.data,len(rays),clip,threads)
+            if code:
+                raise ValueError(f'Invalid ray geometry or empty pupil ({code})')
+        return out.transpose(1,2,0).copy()
+
+    def linear(self,focus,center,lens=Prescription(),count=2048,blades=0,rotation=12.,
+               fstop=1.2,clip=.62,threads=3):
+        points=pupil(count,blades,rotation)
+        rays=np.column_stack((points,*lens.rays(points,focus,fstop)))
+        return self.integrate(rays,center,clip,threads)

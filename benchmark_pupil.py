@@ -8,7 +8,7 @@ import cv2 as cv
 import numpy as np
 
 from pupil_render import RayScene, Prescription
-from rack_focus import PAD, Rack, brass, develop, shot
+from rack_focus import PAD, Rack, brass, develop, shot, project_background
 
 
 def measure(source,frames=150,reference=65536,counts=(512,2048,4096,16384),
@@ -18,7 +18,7 @@ def measure(source,frames=150,reference=65536,counts=(512,2048,4096,16384),
     if image is None or image.shape!=(1024,2048,3) or image.dtype!=np.float32:
         raise ValueError('Expected Zwinger Night 2K HDR')
     rack=Rack(image[:,:,::-1],(222.,6.),.45)
-    scene=RayScene(np.diff(rack.far,axis=1).transpose(1,0,2),brass(),PAD)
+    scene=RayScene(project_background(image[:,:,::-1],(222.,6.)),brass(),PAD)
     if frames<2 or reference in counts or len(set(counts))!=len(counts):
         raise ValueError('Need at least two frames and distinct sample counts')
     modes=[reference,*counts]

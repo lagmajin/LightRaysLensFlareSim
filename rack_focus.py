@@ -59,19 +59,23 @@ def brass():
     return np.pad(rgb,((0,0),(1,2),(0,0)),mode='edge')
 
 
+def project_background(rgb,center):
+    f=FOCAL/PITCH
+    pano=Panorama(rgb,(H+2*PAD,W+2*PAD),np.rad2deg(2*np.arctan((W/2+PAD)/f)))
+    angles=np.deg2rad(center)
+    # Reconstruct the finite projected HDR texel before geometric defocus.
+    sky=pano.background(*angles)
+    lights=cv.GaussianBlur(pano.lights(*angles,0),(0,0),1.55)
+    return sky+lights
+
+
 class Rack:
     def __init__(self,rgb,center,exposure,blades=0,rotation=12.,strips=112):
         if not 16<=strips<=2048 or blades not in (0,*range(3,33)) or not np.isfinite(rotation):
             raise ValueError('Invalid pupil')
         self.bounds=aperture(strips,blades,rotation)
         self.exposure=exposure
-        f=FOCAL/PITCH
-        pano=Panorama(rgb,(H+2*PAD,W+2*PAD),np.rad2deg(2*np.arctan((W/2+PAD)/f)))
-        angles=np.deg2rad(center)
-        # Reconstruct the finite projected HDR texel before geometric defocus.
-        sky=pano.background(*angles)
-        lights=cv.GaussianBlur(pano.lights(*angles,0),(0,0),1.55)
-        self.far=integral(sky+lights)
+        self.far=integral(project_background(rgb,center))
         self.near=integral(brass())
         self.fn=ct.CDLL(str(Path(__file__).with_name('bokeh.so'))).bokeh
         self.fn.restype=None
@@ -110,13 +114,29 @@ def render(args):
     a=cv.imread(str(args.source),cv.IMREAD_UNCHANGED)
     if a is None or a.shape!=(1024,2048,3) or a.dtype!=np.float32:
         raise ValueError('Expected Zwinger Night 2K HDR')
-    rack=Rack(a[:,:,::-1],(222.,6.),.45,args.blades,args.rotation,args.strips)
+    center=(222.,6.)
+    exposure=.45
+    if args.rays or args.spherical:
+        from pupil_render import RayScene
+        from pupil_rays import Prescription
+        scene=RayScene(project_background(a[:,:,::-1],center),brass(),PAD)
+        prescription=Prescription(spherical=args.spherical)
+
+        def frame(focus,x):
+            light=scene.linear(focus,x,prescription,args.rays or 4096,args.blades,args.rotation,
+                               args.fstop,args.clip)
+            return develop(cv.GaussianBlur(light,(0,0),.72),exposure)
+    else:
+        rack=Rack(a[:,:,::-1],center,exposure,args.blades,args.rotation,args.strips or 112)
+
+        def frame(focus,x):
+            return rack.frame(focus,x,args.fstop,args.clip)
     cmd=['ffmpeg','-loglevel','error','-n','-f','rawvideo','-pix_fmt','bgr24',
          '-s',f'{W}x{H}','-r','30','-i','-','-c:v','libx264','-threads','2',
          '-crf','12','-pix_fmt','yuv420p','-movflags','+faststart',str(args.output)]
     with subprocess.Popen(cmd,stdin=subprocess.PIPE) as writer:
         for i in range(150):
-            writer.stdin.write(rack.frame(*shot(i/149),args.fstop,args.clip))
+            writer.stdin.write(frame(*shot(i/149)))
     if writer.returncode:
         raise RuntimeError('Encoding failed')
 
@@ -129,8 +149,18 @@ if __name__=='__main__':
     parser.add_argument('--rotation',type=float,default=12.)
     parser.add_argument('--fstop',type=float,default=1.2)
     parser.add_argument('--clip',type=float,default=.62)
-    parser.add_argument('--strips',type=int,default=112)
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument('--strips',type=int,help='Vertical strips, ideal lens only (default 112)')
+    mode.add_argument('--rays',type=int,help='Disk samples before polygon clipping (default 4096 with aberration)')
+    parser.add_argument('--spherical',type=float,default=0.,
+                        help='Signed edge-to-axis longitudinal error in micrometres at f/1')
     args=parser.parse_args()
     if not (1<=args.fstop<=32 and 0<=args.clip<=1):
         parser.error('Expected fstop 1..32 and clip 0..1')
+    if args.strips is not None and (args.spherical or not 16<=args.strips<=2048):
+        parser.error('Strips require an ideal aperture and 16..2048 subdivisions')
+    if args.rays is not None and not 16<=args.rays<=1048576:
+        parser.error('Expected 16..1048576 rays')
+    if args.blades not in (0,*range(3,33)) or not np.isfinite(args.rotation):
+        parser.error('Invalid aperture geometry')
     render(args)

@@ -14,6 +14,8 @@
 
 **[汚れと傷の4分割比較](examples/Venice-Wear.mp4)** · [ブラウザとHDR版の調整方法](docs/guide.md#レンズ表面の汚れと傷)
 
+[指紋・油膜・水滴・結露・コーティング剥離の比較動画](examples/Venice-Surface.mp4) · [設定と組み合わせ例](docs/guide.md#指紋油膜水滴結露コーティング剥離)
+
 ## 試す
 
 リポジトリ直下で次のコマンドを実行し、ブラウザで [LUMA](http://127.0.0.1:8000/) を開いて光源をドラッグします。
@@ -47,7 +49,7 @@ Python 3.12、Chromium、FFmpeg（libx264）を使ったLinux環境で検証し�
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements-daylight.txt playwright
-python -m unittest test_daylight test_lens test_exposure test_sunlight
+python -m unittest test_daylight test_lens test_exposure test_sunlight test_wear
 python benchmark_lens.py
 ```
 

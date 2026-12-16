@@ -7,7 +7,7 @@ const looks=[
  ['オーロラ','#50ffca',72,64,45,85,45,46,9]
 ]
 let selected=0, x=.37,y=.42, photo, frame
-const fields=['光源','カラー','強度','ブルーム','ストリーク','ゴースト','光芒の本数','長さ','回転','ボケの強度','ボケ径','移動幅','汚れ','傷']
+const fields=['光源','カラー','強度','ブルーム','ストリーク','ゴースト','光芒の本数','長さ','回転','ボケの強度','ボケ径','移動幅','汚れ','傷','指紋','油膜','水滴','結露','コーティング剥離']
 function choose(n){
  pause();index=0;selected=n;x=.37;y=.42
  $('controls').replaceChildren()
@@ -23,7 +23,7 @@ function choose(n){
  row.className='row';row.htmlFor=input.id='f'+j;row.append(name);group.append(row)
  input.type=j===1?'color':'range'
  input.max=j===8?180:j===6?64:100
- input.value=looks[n][j]??[58,55,76,0,0][j-9]
+ input.value=looks[n][j]??[58,55,76][j-9]??0
  if(j===1)row.append(input)
  else{row.append(out);group.append(input)}
  input.oninput=()=>{
@@ -130,6 +130,66 @@ function draw(canvas,values,u,v,bg,phase=0){
    }
    c.save();c.rotate(Math.PI/2-.66)
    glow(0,0,410,6,color,scratches*58)
+   c.restore()
+ }
+ const [finger,oil,drops,fog,peel]=[14,15,16,17,18].map(j=>(values[j]??0)/100)
+ const incident=(a,b)=>p/100/(1+(a*a+b*b)/110000)
+ if(finger){
+   for(const [x0,y0] of [[.32,.47],[.66,.34]]){
+     const a=x0*w/S-X,b=y0*h/S-Y
+     c.save();c.translate(a,b);c.rotate(x0-.5)
+     c.strokeStyle='#ffe4b9';c.lineWidth=1.5
+     for(let i=1;i<29;i++){
+       c.globalAlpha=finger*incident(a,b)*.43*(1-i/30)
+       c.beginPath();c.ellipse(0,0,3*i,4.5*i,0,-2.5,2.2)
+       c.stroke()
+     }
+     c.restore()
+   }
+ }
+ if(oil){
+   seed=912
+   for(let i=0;i<40;i++){
+     const a=rand()*w/S-X,b=rand()*h/S-Y
+     c.save();c.translate(a,b);c.rotate(-.6+rand())
+     for(let j=0;j<3;j++)
+       glow(0,24*(j-1),190,56,['#f87b98','#64ebca','#777dff'][j],oil*incident(a,b)*35)
+     c.restore()
+   }
+ }
+ if(peel){
+   seed=818
+   for(let i=0;i<130;i++){
+     const a=rand()*w/S-X,b=rand()*h/S-Y,r=rand()*27+4
+     glow(a,b,r,r*.76,'#ffdc9e',peel*incident(a,b)*62,true)
+   }
+ }
+ if(drops||fog){
+   c.save()
+   c.resetTransform()
+   c.globalCompositeOperation='source-over'
+   const snapshot=document.createElement('canvas')
+   snapshot.width=w;snapshot.height=h
+   const copy=snapshot.getContext('2d')
+   copy.drawImage(canvas,0,0)
+   if(drops){
+     seed=422
+     for(let i=0;i<110;i++){
+       const a=rand()*w,b=rand()*h,r=(3+rand()**3*21)*S
+       c.save();c.beginPath();c.ellipse(a,b,r,1.17*r,0,0,Math.PI*2);c.clip()
+       c.globalAlpha=drops*.85
+       c.drawImage(snapshot,a-r*.5,b-r*.6,r,r*1.2,a-r,b-r*1.2,2*r,r*2.4)
+       c.globalAlpha=drops*(.15+.8*incident(a/S-X,b/S-Y))
+       c.fillStyle='#fff8ec';c.beginPath();c.arc(a-.38*r,b-.64*r,.17*r,0,Math.PI*2);c.fill()
+       c.restore()
+     }
+   }
+   if(fog){
+     if(drops)copy.drawImage(canvas,0,0)
+     c.filter='blur('+8*S+'px)'
+     c.globalAlpha=fog*.72;c.drawImage(snapshot,0,0)
+     c.filter='none';c.fillStyle='#d4e0ed';c.globalAlpha=.2*fog;c.fillRect(0,0,w,h)
+   }
    c.restore()
  }
  c.restore()

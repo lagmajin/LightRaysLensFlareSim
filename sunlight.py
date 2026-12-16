@@ -9,7 +9,7 @@ import cv2 as cv
 import numpy as np
 
 from canal import F, H, N, W, camera, display, key
-from wear import light_surface, pupil_mask, surface
+from wear import EFFECTS, LensSurface, light_surface, pupil_mask, surface
 from daylight import diffraction, illuminate
 
 
@@ -85,8 +85,14 @@ def render(args):
     sky,(sy,sx),latitude,directions=separate(hdr[:,:,::-1])
     h,w=sky.shape[:2]
     keys=list(range(0,N,6))+[N-1]
+    levels=tuple(getattr(args,e) for e in EFFECTS)
+    compare=args.compare_surface
+    lens=LensSurface((H,W),args.seed) if compare or any(levels) else None
+    bare=None
     with ProcessPoolExecutor(4) as pool:
         layers=list(pool.map(key,[(i,latitude,100.) for i in keys]))
+        if compare or args.peeling:
+            bare=list(pool.map(key,[(i,latitude,0.) for i in keys]))
     texture=mask=None
     if args.dirt or args.scratches:
         mask=pupil_mask(args.dirt,args.scratches,args.seed)
@@ -97,13 +103,14 @@ def render(args):
     u,v=(x-W/2)/F,(H/2-y)/F
     ready=perf_counter()
     flux=[]
-    cmd=['ffmpeg','-v','error','-n','-f','rawvideo','-pix_fmt','rgb24','-s',f'{W}x{H}',
+    cmd=['ffmpeg','-v','error','-n','-f','rawvideo','-pix_fmt','rgb24','-s','1920x720' if compare else f'{W}x{H}',
          '-r','30','-i','-','-c:v','libx264','-crf','14','-pix_fmt','yuv420p',
          '-movflags','+faststart',args.output]
     with subprocess.Popen(cmd,stdin=subprocess.PIPE) as p:
         for frame in range(N):
             acc=np.zeros((H,W,3),'f')
             energy=0.
+            delta=np.zeros_like(acc) if bare is not None else 0.
             for k in range(args.samples):
                 t=frame+((k+.5)/args.samples-.5)*args.shutter/360
                 yaw,pitch,source,depth=camera(t,latitude)
@@ -122,11 +129,30 @@ def render(args):
                 f=np.clip((t-keys[j])/(keys[j+1]-keys[j]),0,1)
                 ghost=cv.addWeighted(layers[j],1-f,layers[j+1],f,0)
                 plate+=ghost*(total*args.gain).astype('f')
+                if bare is not None:
+                    untreated=cv.addWeighted(bare[j],1-f,bare[j+1],f,0)
+                    delta+=(untreated-ghost)*(total*args.gain/args.samples).astype('f')
                 if texture is not None:
                     light_surface(plate,texture,source,total,(x,y))
                 acc+=plate
             flux.append(energy/args.samples)
-            p.stdin.write(display(acc/args.samples))
+            image=acc/args.samples
+            if lens is not None:
+                center=camera(frame,latitude)[2]
+                def shade(values):
+                    return lens.shade(image,center,flux[-1]/750000,delta,values)
+                if compare:
+                    tiles=[]
+                    for name,values in zip(('clean',*EFFECTS),[(0,)*5,*np.eye(5)]):
+                        tile=cv.resize(display(shade(values)),(640,360),interpolation=cv.INTER_AREA)
+                        cv.rectangle(tile,(12,316),(190,351),(20,24,32),-1)
+                        cv.putText(tile,name.upper(),(23,341),cv.FONT_HERSHEY_SIMPLEX,.65,
+                                   (245,245,245),1,cv.LINE_AA)
+                        tiles.append(tile)
+                    p.stdin.write(np.vstack((np.hstack(tiles[:3]),np.hstack(tiles[3:]))))
+                    continue
+                image=shade(levels)
+            p.stdin.write(display(image))
         p.stdin.close()
         if p.wait():
             raise RuntimeError('Encoding failed')
@@ -146,7 +172,14 @@ if __name__=='__main__':
     parser.add_argument('--dirt',type=float,default=0.)
     parser.add_argument('--scratches',type=float,default=0.)
     parser.add_argument('--seed',type=int,default=881)
+    for name in EFFECTS:
+        parser.add_argument('--'+name,type=float,default=0.)
+    parser.add_argument('--compare-surface',action='store_true')
     args=parser.parse_args()
+    if not all(0<=getattr(args,e)<=1 for e in EFFECTS):
+        parser.error('Surface amounts must lie in [0,1]')
+    if args.compare_surface and any(getattr(args,e) for e in EFFECTS):
+        parser.error('Comparison uses fixed surface settings')
     if not (0<=args.dirt<=1 and 0<=args.scratches<=1 and args.seed>=0):
         parser.error('Use dirt and scratches in [0,1] and a nonnegative seed')
     if not (0<=args.scatter<=1 and 1<=args.samples<=64 and 0<=args.shutter<=360 and 0<=args.gain<=10000):

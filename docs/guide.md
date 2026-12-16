@@ -135,3 +135,27 @@ bash compare_wear.sh /tmp/bridge.hdr wear-demo
 | 長く使い込んだレンズ | 0.65 | 0.4 |
 
 ブラウザは光源に応じて固定模様を明るくする近似です。HDR版は [Wuらの公開実装](https://github.com/google-research/google-research/blob/master/flare_removal/matlab/RandomDirtyAperture.m) のように瞳に粒や線を配置し、透過振幅を変えて回折像を再計算します。さらに、表面のぼけた模様が逆光で見える効果を経験式で加えます。回折像の光量は正規化しており、付着物による露出低下や傷の深さを実測したものではありません。両版は同じ強度でも模様と光り方が異なります。
+
+### 指紋・油膜・水滴・結露・コーティング剥離
+
+[ベネチアでの6分割比較](../examples/Venice-Surface.mp4) では各効果を単独で最大にしました。上段は清浄・指紋・油膜、下段は水滴・結露・コーティング剥離。素材と撮影設定は共通です。
+
+ブラウザでは「レンズ表面」のスライダーを使います。HDR版は次のオプションを0〜1で指定します。未指定は0。既存の汚れ・傷とも併用できます。
+
+| 設定 | HDR版のモデル |
+|---|---|
+| 指紋 `--fingerprint` | 途切れのある曲線状の皮脂模様を逆光で強調 |
+| 油膜 `--oil` | 場所によって変わる仮の膜厚からRGBの3波長で干渉色を近似 |
+| 水滴 `--drops` | 水滴の高さマップの勾配で背景をずらし、縁にハイライトを追加 |
+| 結露 `--fog` | 不均一な拡散によるコントラスト低下と逆光のにじみ |
+| コーティング剥離 `--peeling` | 膜厚100 nmと未コートのゴーストを斑状に混合。未コートの追加計算が必要 |
+
+次の例は比較用と、[雨の日のフィルターを想定した組み合わせ](../examples/Venice-Rain.mp4)です。
+
+```sh
+python sunlight.py /tmp/bridge.hdr surface.mp4 --compare-surface --gain 10 --scatter .004 --shutter 90
+python sunlight.py /tmp/bridge.hdr rain.mp4 --gain 10 --scatter .004 --shutter 90 \
+  --drops .82 --fog .42 --oil .18 --fingerprint .12 --peeling .15 --dirt .16 --scratches .08
+```
+
+新しい5項目は時間積分後のリニア画像に適用します。比較モードは光線追跡と露光計算を6画面で共有します。模様はショット内で固定し、水滴が流れる動きは含みません。剥離は画面上での近似で、レンズ面の欠損位置を光線ごとに追跡していません。ブラウザ版はCanvasで見た目を近似しており、特に剥離の反射像の再計算はHDR版のみです。

@@ -31,3 +31,22 @@ class WearTest(unittest.TestCase):
         worn = diffraction(wavelengths=[550],transmission=mask)
         self.assertFalse(np.array_equal(worn,diffraction(wavelengths=[550])))
         np.testing.assert_allclose(worn.sum(axis=(0,1),dtype=float),1,atol=1e-6)
+
+
+class LensSurfaceTests(unittest.TestCase):
+    def test_modes(self):
+        from wear import LensSurface
+        surface = LensSurface((180,320),881)
+        y,x = np.indices((180,320),dtype='f')
+        image = np.stack((x/320,y/180,x*0+.3),axis=2)
+        def render(values, source=(125,75)):
+            return surface.shade(image,source,.7,.3,values)
+        np.testing.assert_array_equal(render(np.zeros(5)),image)
+        for mode in np.eye(5):
+            result=render(mode)
+            self.assertFalse(np.array_equal(result,image))
+            self.assertTrue(np.isfinite(result).all())
+            self.assertGreaterEqual(result.min(),0)
+        both=render(np.ones(5))
+        self.assertFalse(np.array_equal(both,render(np.ones(5),(270,130))))
+        np.testing.assert_array_equal(both,render(np.ones(5)))

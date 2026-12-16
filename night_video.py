@@ -9,12 +9,12 @@ import cv2 as cv
 import numpy as np
 
 from daylight import illuminate
-from night_optics import STYLES,aperture,reflection_field
+from night_optics import extended_source,STYLES,aperture,reflection_field
 
 cv.setNumThreads(1)
 
 
-def detect(frame,threshold=236):
+def detect(frame,threshold=236,*,extent=False):
     h,w=frame.shape[:2]
     scale=h/720
     gray=cv.cvtColor(frame,cv.COLOR_BGR2GRAY)
@@ -39,7 +39,11 @@ def detect(frame,threshold=236):
         tint=(color/max(color.max(),1))**1.7
         power=mass**.82*contrast**2*min(1.,3*min(bw,bh)/max(bw,bh))**2
         if power>.55*scale**1.64:
-            candidates.append((pos,power,tint))
+            item=(pos,power,tint)
+            if extent:
+                spread=np.sqrt(np.maximum([m['mu20'],m['mu02']],0)/mass)
+                item+=(spread,)
+            candidates.append(item)
     return sorted(candidates,key=lambda item:-item[1])[:64]
 
 
@@ -50,6 +54,7 @@ class Track:
     tint: np.ndarray
     velocity: np.ndarray
     age: int=1
+    spread: np.ndarray | None=None
 
 
 class Tracker:
@@ -63,10 +68,10 @@ class Tracker:
         self.previous=small
         if start:
             self.tracks=[]
-        detected=detect(frame,threshold)
+        detected=detect(frame,threshold,extent=True)
         pairs=[]
         for i,t in enumerate(self.tracks):
-            for j,(p,power,_) in enumerate(detected):
+            for j,(p,power,_,spread) in enumerate(detected):
                 distance=np.linalg.norm(t.pos+t.velocity-p)
                 ratio=abs(np.log(power/t.power))
                 if distance<max(5,14*frame.shape[0]/720) and ratio<2:
@@ -78,7 +83,7 @@ class Tracker:
                 used.add(i)
                 matched[j]=self.tracks[i]
         out=[]
-        for j,(p,power,tint) in enumerate(detected):
+        for j,(p,power,tint,spread) in enumerate(detected):
             if j in matched:
                 t=matched[j]
                 delta=p-t.pos-t.velocity
@@ -86,11 +91,12 @@ class Tracker:
                 t.velocity+=.35*delta
                 t.power+=.20*(power-t.power)
                 t.tint+=.20*(tint-t.tint)
+                t.spread+=.20*(spread-t.spread)
                 t.age+=1
             else:
                 if power<1.4*(frame.shape[0]/720)**1.64:
                     continue
-                t=Track(p,power,tint,np.zeros(2),4 if start else 1)
+                t=Track(p,power,tint,np.zeros(2),4 if start else 1,spread)
             out.append(t)
         # Do not extrapolate light onto a new occluder.
         self.tracks=out
@@ -98,7 +104,8 @@ class Tracker:
 
 
 class Night:
-    def __init__(self,blades=8,rotation=13.,gain=1.,threshold=236,style="custom",ghost=0.,veil=0.):
+    def __init__(self,blades=8,rotation=13.,gain=1.,threshold=236,style="custom",ghost=0.,veil=0.,finite=False):
+        self.finite=finite
         self.tracker=Tracker()
         self.gain=gain
         self.threshold=threshold
@@ -122,7 +129,10 @@ class Night:
             light=np.zeros(frame.shape,'f')
         for t in (tracks if self.gain else ()):
             exposure=145*self.gain*t.power*min(1,t.age/4)**2
-            illuminate(light,t.pos,self.kernel,t.tint*exposure)
+            kernel=self.kernel
+            if self.finite and t.spread is not None:
+                kernel=extended_source(kernel,t.spread)
+            illuminate(light,t.pos,kernel,t.tint*exposure)
         base=self.decode[frame[:,:,::-1]]
         base+=(1-base)*light/(1+light)
         return np.ascontiguousarray(np.uint8(255*np.clip(base,0,1)**(1/2.2)+.5)[:,:,::-1])
@@ -163,6 +173,7 @@ if __name__=='__main__':
     parser.add_argument('source',type=Path)
     parser.add_argument('output',type=Path)
     parser.add_argument('--compare',type=Path)
+    parser.add_argument('--finite',action='store_true')
     parser.add_argument('--gain',type=float,default=1.)
     parser.add_argument('--threshold',type=int,choices=range(150,256),metavar='150..255',default=236)
     parser.add_argument('--style',choices=STYLES,default='custom')

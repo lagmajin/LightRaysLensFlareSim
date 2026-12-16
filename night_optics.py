@@ -57,3 +57,10 @@ def reflection_field(shape,tracks,blades,rotation,ghost,veil):
             glow=.018/(1+55*r2)+.005/(1+4*r2)
             layer+=glow[:,:,None]*(strength*veil)*t.tint
     return cv.resize(layer,(w,h),interpolation=cv.INTER_LINEAR)
+
+
+def extended_source(kernel,spread):
+    """Approximate the emitting core with a separable Gaussian in sensor axes."""
+    # Saturated SDR footprints include bloom. Retain only part of their width.
+    sx,sy=np.clip(.26*np.asarray(spread),.25,6.)
+    return cv.GaussianBlur(kernel,(0,0),sigmaX=sx,sigmaY=sy,borderType=cv.BORDER_CONSTANT)

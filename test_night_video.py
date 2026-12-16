@@ -67,3 +67,19 @@ class NightTests(unittest.TestCase):
             self.assertGreater(weights.sum(),0)
             return np.average(np.arange(640),weights=weights)
         self.assertGreater(center(300),center(500))
+
+    def test_extended_source(self):
+        from night_optics import extended_source
+        point=np.zeros((65,65,3),'f')
+        point[32,32]=1
+        result=extended_source(point,[10,3])
+        self.assertGreater(result[32,35,0],result[35,32,0])
+        np.testing.assert_allclose(result.sum((0,1)),1,atol=1e-5)
+        model=Night(finite=True)
+        model.apply(lamp(120))
+        previous=model.tracker.tracks[0].spread.copy()
+        frame=lamp(121)
+        cv.circle(frame,(121,120),7,(255,255,255),-1)
+        raw=detect(frame,extent=True)[0][-1]
+        model.apply(frame)
+        np.testing.assert_allclose(model.tracker.tracks[0].spread,.8*previous+.2*raw)

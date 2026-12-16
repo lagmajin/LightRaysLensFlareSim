@@ -130,3 +130,5 @@ python night_video.py input.mp4 lens.mp4 --style six --gain 2 --ghost 1 --veil .
 `--style` は十字の `cross`、6本の `six`、9枚絞りで細い18本の `fine`、青い水平光を重ねる `scope` から選ぶ。既定の `custom` では `--blades` が有効。絞りの角度は `--rotation`（度）で変えられる。水平光はセンサーの横方向に固定した演出。
 
 光芒は `--gain`、二重反射は `--ghost`、暗部を持ち上げる迷光は `--veil` で個別に調整する。後者2つは既定でゼロ。夜景処理で ray_bundle.so が必要なのは二重反射を使う場合だけ。[方式とパン時の測定](docs/night-optics.md)
+
+街灯の発光面の幅を光芒に反映するには `--finite` を加える。控えめな作例は `--style six --finite --rotation 7 --gain .85 --ghost .055 --veil .07`。既定では従来の点光源モデルを使う。

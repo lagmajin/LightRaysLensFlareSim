@@ -1,0 +1,74 @@
+{
+  "bake": {
+    "samples": 4,
+    "frames": 150,
+    "setup_s": 0.8284236449999298,
+    "mode": "full",
+    "traced_keys": 26,
+    "transform_s": 2.003000190597959e-06,
+    "ghost_scale": 1,
+    "ghost_levels": 0,
+    "detail_fraction": 0,
+    "halo_radius": 300,
+    "hard_radius": 300,
+    "linear_loss_bound": 0.0,
+    "render_s": 16.94821312899876,
+    "max_flux_step": 0.008272252244085095,
+    "solar_texels": 99,
+    "incident_rgb": [
+      935382.2987642572,
+      764732.6826893915,
+      461856.297839176
+    ]
+  },
+  "bytes": 2799360128,
+  "direct": {
+    "samples": 4,
+    "frames": 150,
+    "setup_s": 0.7997334120009327,
+    "mode": "full",
+    "traced_keys": 26,
+    "transform_s": 2.3229986254591495e-06,
+    "ghost_scale": 1,
+    "ghost_levels": 0,
+    "detail_fraction": 0,
+    "halo_radius": 300,
+    "hard_radius": 300,
+    "linear_loss_bound": 0.0,
+    "render_s": 9.017803362999985,
+    "max_flux_step": 0.008272252244085095,
+    "solar_texels": 99,
+    "incident_rgb": [
+      935382.2987642572,
+      764732.6826893915,
+      461856.297839176
+    ]
+  },
+  "replay": {
+    "total_s": 2.322215755000798,
+    "develop_s": 0.7510584200044832
+  },
+  "rmse": 0.0010434655249615412,
+  "peak": 1,
+  "worst_frame": 0,
+  "worst_rmse": 0.0019641855032959655,
+  "step_rmse": 0.0014718569421009917,
+  "fraction_changed": 1.0888203017832648e-06,
+  "min_signed": -1,
+  "max_signed": 1,
+  "peak_step": 1,
+  "timings": [
+    {
+      "total_s": 2.2973877350013936,
+      "develop_s": 0.7492335680017277
+    },
+    {
+      "total_s": 2.0639063179987716,
+      "develop_s": 0.4558507769997959
+    },
+    {
+      "total_s": 2.0673274010005116,
+      "develop_s": 0.553135937991101
+    }
+  ]
+}

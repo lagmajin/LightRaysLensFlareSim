@@ -134,7 +134,7 @@ def cached_key(job):
     return layer
 
 
-def render(args):
+def render(args, capture=None, basis=None):
     start=perf_counter()
     hdr=cv.imread(args.hdr,cv.IMREAD_UNCHANGED)
     if hdr is None or hdr.dtype!=np.float32 or hdr.ndim!=3 or hdr.shape[2]!=3:
@@ -201,6 +201,15 @@ def render(args):
         gy,gx=np.mgrid[:H+1:4,:W+1:4].astype('f')
         u,v=(gx-W/2)/F,(H/2-gy)/F
         grid=cv.convertMaps(x/4,y/4,cv.CV_16SC2)
+    fusion=getattr(args,'fusion','off')
+    engine=None
+    if fusion!='off':
+        if not args.fast or not args.transport or texture is not None or lens is not None:
+            raise ValueError('Fusion needs --fast --transport without surface effects')
+        from fused import Fused
+        engine=Fused(sky,getattr(args,'threads',3))
+    if basis is not None and (not engine or mode!='full' or budget or levels_limit):
+        raise ValueError('Response baking requires fusion and uncompressed effects')
     ready=perf_counter()
     flux=[]
     cmd=['ffmpeg','-v','error','-n','-f','rawvideo','-pix_fmt','rgb24','-s','1920x720' if compare else f'{W}x{H}',
@@ -209,6 +218,9 @@ def render(args):
     with subprocess.Popen(cmd,stdin=subprocess.PIPE) as p:
         for frame in range(N):
             acc=np.zeros((H,W,3),'f')
+            if basis is not None:
+                scattered=np.zeros_like(acc)
+            maps=[]
             energy=0.
             weights={}
             exposures={}
@@ -219,19 +231,25 @@ def render(args):
             for k in range(args.samples):
                 t=frame+((k+.5)/args.samples-.5)*args.shutter/360
                 yaw,pitch,source,depth=camera(t,latitude)
-                if args.transport:
-                    lon,lat=bundle.angles(yaw,pitch)
-                    mx=sx+lon*w/(2*np.pi)
-                    my=h*(.5-lat/np.pi)-.5
+                if engine:
+                    plate=acc
+                    if fusion=='full' or args.samples<=2:
+                        lon,lat=bundle.angles(yaw,pitch)
+                        maps.append((sx+lon*w/(2*np.pi),h*(.5-lat/np.pi)-.5))
                 else:
-                    forward=np.cos(pitch)-v*np.sin(pitch)
-                    up=np.sin(pitch)+v*np.cos(pitch)
-                    mx=sx+(np.arctan2(u,forward)-yaw)*w/(2*np.pi)
-                    my=h*(.5-np.arctan2(up,np.hypot(u,forward))/np.pi)-.5
-                if args.fast:
-                    mx=cv.remap(mx.astype('f'),*grid,cv.INTER_LINEAR)
-                    my=cv.remap(my.astype('f'),*grid,cv.INTER_LINEAR)
-                plate=cv.remap(sky,mx.astype('f',copy=False),my.astype('f',copy=False),cv.INTER_LINEAR,borderMode=cv.BORDER_WRAP)
+                    if args.transport:
+                        lon,lat=bundle.angles(yaw,pitch)
+                        mx=sx+lon*w/(2*np.pi)
+                        my=h*(.5-lat/np.pi)-.5
+                    else:
+                        forward=np.cos(pitch)-v*np.sin(pitch)
+                        up=np.sin(pitch)+v*np.cos(pitch)
+                        mx=sx+(np.arctan2(u,forward)-yaw)*w/(2*np.pi)
+                        my=h*(.5-np.arctan2(up,np.hypot(u,forward))/np.pi)-.5
+                    if args.fast:
+                        mx=cv.remap(mx.astype('f'),*grid,cv.INTER_LINEAR)
+                        my=cv.remap(my.astype('f'),*grid,cv.INTER_LINEAR)
+                    plate=cv.remap(sky,mx.astype('f',copy=False),my.astype('f',copy=False),cv.INTER_LINEAR,borderMode=cv.BORDER_WRAP)
                 points=disc(directions,yaw,pitch)
                 total=points[2].sum(axis=0)
                 energy+=total.mean()
@@ -241,14 +259,16 @@ def render(args):
                 else:
                     pos,core=finite_psf(kernel,points,source)
                     illuminate(plate,pos,core,1-args.scatter)
-                if args.scatter:
+                if basis is not None:
+                    shade_halo(scattered,source,wings,total,original_radius)
+                elif args.scatter:
                     shade_halo(plate,source,wings,total*args.scatter,original_radius)
                 j=min(max(0,int(t//args.key_step)),len(keys)-2)
                 f=np.clip((t-keys[j])/(keys[j+1]-keys[j]),0,1)
                 if args.fast:
                     # Integrate RGB coefficients before touching the full-frame layers.
                     for idx,coeff in ((j,1-f),(j+1,f)):
-                        weights[idx]=weights.get(idx,0)+total*(args.gain*coeff)
+                        weights[idx]=weights.get(idx,0)+total*((1. if basis is not None else args.gain)*coeff)
                 else:
                     ghost=cv.addWeighted(layers[j],1-f,layers[j+1],f,0)
                     plate+=ghost*(total*args.gain).astype('f')
@@ -257,7 +277,31 @@ def render(args):
                         delta+=(untreated-ghost)*(total*args.gain/args.samples).astype('f')
                 if texture is not None:
                     light_surface(plate,texture,source,total,(x,y))
-                acc+=plate
+                if not engine:
+                    acc+=plate
+            if engine:
+                if not maps:
+                    from fused import nodes
+                    for offset in nodes(args.samples,args.shutter):
+                        yaw,pitch,_,_=camera(frame+offset,latitude)
+                        lon,lat=bundle.angles(yaw,pitch)
+                        maps.append((sx+lon*w/(2*np.pi),h*(.5-lat/np.pi)-.5))
+                engine.gather(acc,maps,args.samples)
+            if basis is not None:
+                scattered+=acc
+                integrate_core(acc,kernel,exposures,1.)
+                ghosts=np.zeros_like(acc)
+                for idx,rgb in weights.items():
+                    ghosts+=cv.multiply(layers[idx],tuple(map(float,rgb)))
+                planes=np.stack((acc,scattered,ghosts))
+                planes/=args.samples
+                basis(frame,planes)
+                rgb=engine.develop(planes,args.gain,args.scatter)
+                if capture is not None:
+                    capture(rgb)
+                p.stdin.write(rgb)
+                flux.append(energy/args.samples)
+                continue
             if exposures:
                 integrate_core(acc,kernel,exposures,1-args.scatter)
             if spatial:
@@ -271,6 +315,12 @@ def render(args):
                 if bare is not None:
                     delta+=cv.multiply(bare[idx]-layers[idx],tuple(map(float,rgb/args.samples)))
             flux.append(energy/args.samples)
+            if engine:
+                rgb=engine.encode(acc,args.samples)
+                if capture is not None:
+                    capture(rgb)
+                p.stdin.write(rgb)
+                continue
             image=acc/args.samples
             if lens is not None:
                 center=camera(frame,latitude)[2]
@@ -287,7 +337,10 @@ def render(args):
                     p.stdin.write(np.vstack((np.hstack(tiles[:3]),np.hstack(tiles[3:]))))
                     continue
                 image=shade(levels)
-            p.stdin.write(display(image))
+            rgb=display(image)
+            if capture is not None:
+                capture(rgb)
+            p.stdin.write(rgb)
         p.stdin.close()
         if p.wait():
             raise RuntimeError('Encoding failed')
@@ -321,6 +374,9 @@ if __name__=='__main__':
         parser.add_argument('--'+name,type=float,default=0.)
     parser.add_argument('--compare-surface',action='store_true')
     parser.add_argument('--transport',action='store_true',help='Reuse ray derivatives and group solar footprints')
+    parser.add_argument('--fusion',choices=['off','full','pair'],default='off',
+                        help='Fused CPU projection and tone mapping (make fused_hdr.so)')
+    parser.add_argument('--threads',type=int,default=3,help='OpenMP workers for fusion')
     parser.add_argument('--ghost-mode',choices=['full','haar','dct','linear','motion'],default='full',
                         help='Experimental ghost approximation (requires --fast for non-full modes)')
     parser.add_argument('--key-step',type=int,default=6,help='Ghost tracing interval in frames')

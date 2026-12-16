@@ -1,0 +1,76 @@
+"""Optional CPU kernels. Build with make fused_hdr.so."""
+import ctypes as ct
+from pathlib import Path
+
+import numpy as np
+
+from canal import display
+
+
+def thresholds():
+    # Bracket each transition in the positive float32 bit ordering.
+    bits=np.arange(32768,dtype=np.uint32)<<16
+    hi=np.minimum(bits+65535,0x7f7fffff).astype(np.uint32)
+    lo=np.minimum(bits,hi)
+    codes=display(lo.view('f'))
+    last=display(hi.view('f'))
+    if np.any(last.astype(int)-codes>1):
+        raise ValueError('Tone bins are too wide')
+    for _ in range(16):
+        mid=lo+(hi-lo)//2
+        above=display(mid.view('f'))>codes
+        hi=np.where(above,mid,hi)
+        lo=np.where(above,lo,mid)
+    hi[last==codes]=0xffffffff
+    return codes,hi
+
+
+class Fused:
+    def __init__(self,sky,threads=3):
+        if not 1<=threads<=64 or sky.ndim!=3 or sky.shape[2]!=3 or not sky.size:
+            raise ValueError('Expected RGB sky and 1..64 threads')
+        self.threads=threads
+        self.sky=np.ascontiguousarray(sky,dtype='f')
+        self.codes,self.cut=thresholds()
+        self.lib=ct.CDLL(str(Path(__file__).with_name('fused_hdr.so').resolve()))
+        p,i,f=ct.c_void_p,ct.c_int,ct.c_float
+        self.lib.gather.argtypes=[p,p,p,i,i,i,i,i,f,i]
+        self.lib.encode.argtypes=[p,p,i,f,p,p,i]
+        self.lib.develop.argtypes=[p,p,i,f,f,p,p,i]
+        self.lib.gather.restype=self.lib.encode.restype=self.lib.develop.restype=None
+
+    def develop(self,planes,gain,scatter):
+        if (not 0<=gain<=10000 or not 0<=scatter<=1 or planes.ndim!=4
+            or planes.shape[0]!=3 or planes.shape[-1]!=3 or planes.size>=2**31
+            or not planes.flags.c_contiguous or planes.dtype!=np.float32):
+            raise ValueError('Expected three contiguous RGB float planes and valid controls')
+        out=np.empty(planes.shape[1:],'uint8')
+        self.lib.develop(out.ctypes.data,planes.ctypes.data,out.size,gain,scatter,
+                         self.codes.ctypes.data,self.cut.ctypes.data,self.threads)
+        return out
+
+    def gather(self,acc,maps,samples):
+        h,w=acc.shape[:2]
+        grids=np.ascontiguousarray(maps,dtype='f')
+        if (not len(grids) or h%4 or w%4 or grids.shape[1:]!=(2,h//4+1,w//4+1)
+            or acc.shape!=(h,w,3) or acc.dtype!=np.float32 or not acc.flags.c_contiguous
+            or not acc.flags.writeable or acc.size>=2**31 or self.sky.size>=2**31
+            or grids.size>=2**31):
+            raise ValueError('Incompatible grid or output buffer')
+        self.lib.gather(acc.ctypes.data,self.sky.ctypes.data,grids.ctypes.data,h,w,
+                        *self.sky.shape[:2],len(grids),samples/len(grids),self.threads)
+
+    def encode(self,acc,samples):
+        src=np.ascontiguousarray(acc,dtype='f')
+        if src.size>=2**31 or samples<=0:
+            raise ValueError('Invalid size or exposure')
+        out=np.empty(src.shape,'uint8')
+        self.lib.encode(out.ctypes.data,src.ctypes.data,src.size,samples,
+                        self.codes.ctypes.data,self.cut.ctypes.data,self.threads)
+        return out
+
+
+def nodes(samples,shutter):
+    """Two equal-weight nodes matching the discrete shutter through degree 3."""
+    s=np.sqrt((1-1/samples**2)/12)*shutter/360
+    return (-s,s)

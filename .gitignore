@@ -4,3 +4,5 @@ __pycache__/
 *.npy
 *.part
 /frames/
+
+/fused_hdr.so

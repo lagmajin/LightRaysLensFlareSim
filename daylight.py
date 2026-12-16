@@ -32,15 +32,27 @@ def pupil_intensity(pupil,size):
     return psf
 
 
-def diffraction(blades=7, fstop=11., pitch=4., rotation=0., wavelengths=range(400,721,10), *, transmission=None):
+def diffraction(blades=7, fstop=11., pitch=4., rotation=0., wavelengths=range(400,721,10), *, transmission=None, curvature=0., tolerance=0.):
     """Fraunhofer PSF, equivalent-area pupil diameter D, pixel pitch in µm."""
     size, diameter = 2048, 256
     # Regular polygon with the same area as a circular aperture of diameter D.
     apothem = diameter/2*np.sqrt(np.pi/(blades*np.tan(np.pi/blades)))
     grid = (np.arange(320*4,dtype='f')+.5)/4-160
     inside = np.ones((grid.size,grid.size),bool)
-    for angle in np.arange(blades)*2*np.pi/blades + np.deg2rad(rotation):
-        inside &= grid[None,:]*np.cos(angle)+grid[:,None]*np.sin(angle) <= apothem
+    if not (0<=curvature<=1 and 0<=tolerance<=1):
+        raise ValueError('Blade curvature and tolerance must be in [0,1]')
+    # Manufacturing offsets stay fixed in lens coordinates over the entire shot.
+    offsets=np.random.default_rng(419).uniform(-1,1,(blades,3))*tolerance
+    for i,(tilt,shift,bend) in enumerate(offsets):
+        angle=i*2*np.pi/blades+np.deg2rad(rotation+tilt*.65)
+        normal=grid[None,:]*np.cos(angle)+grid[:,None]*np.sin(angle)
+        edge=apothem*(1+.004*shift)
+        if curvature:
+            tangent=grid[:,None]*np.cos(angle)-grid[None,:]*np.sin(angle)
+            # Parabolic approximation of an inward-curving blade edge.
+            k=curvature*(1+.45*bend)
+            normal+=.5*k*(tangent**2-(apothem*np.tan(np.pi/blades))**2/3)/apothem
+        inside &= normal<=edge
     pupil = inside.reshape(320,4,320,4).mean(axis=(1,3)).astype('f')
     if transmission is not None:
         pupil *= transmission

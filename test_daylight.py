@@ -56,3 +56,23 @@ class StarburstTest(unittest.TestCase):
         self.assertFalse(kernel[[0,-1]].any())
         self.assertFalse(kernel[:,[0,-1]].any())
         self.assertTrue(np.all(kernel>=0))
+
+    def test_curved_blades_repeat_and_conserve_flux(self):
+        from starburst import clip_pupil
+        options=dict(curvature=.16,tolerance=.85,wavelengths=[550])
+        axis=clip_pupil(0,.5,.5)
+        edge=clip_pupil(.5,.25,.5)
+        a=diffraction(transmission=axis,**options)
+        b=diffraction(transmission=edge,**options)
+        np.testing.assert_array_equal(b,diffraction(transmission=edge,**options))
+        self.assertGreater(np.abs(a-b).sum(),.01)
+        np.testing.assert_allclose(b.sum((0,1),dtype=float),1,atol=1e-6)
+        with self.assertRaises(ValueError):
+            diffraction(curvature=-1)
+
+    def test_develop_is_monotone(self):
+        from starburst import develop
+        x=np.geomspace(1e-6,1e6,10000,dtype='f')[:,None]
+        codes=develop(x)
+        self.assertTrue((np.diff(codes.astype(int),axis=0)>=0).all())
+        self.assertTrue((codes[-1]==255).all())

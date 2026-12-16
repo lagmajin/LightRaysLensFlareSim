@@ -131,53 +131,61 @@ def trace(slope, pair, nm, count, fstop, blades, rotation, coating, *, film_nm=N
     forward = True
     path = steps(pair)
     first = 0
+    shared = None
     if _cache is not None:
         for j in range(len(path)-1,0,-1):
-            cached = _cache.get(path[:j])
-            if cached is not None:
-                x,y,z,dx,dy,dz,throughput,forward = cached
+            shared = _cache.get(path[:j])
+            if shared is not None:
                 first = j
                 break
     stop = FOCAL*STOP_SCALE/(2*fstop)*np.sqrt(np.pi/(blades*np.tan(np.pi/blades)))
     for j in range(first,len(path)):
         i,reflect = path[j]
-        if _cache is not None and path[:j] in BRANCHES:
-            # The following steps always allocate new arrays. Never mutate a prefix.
-            _cache[path[:j]] = (x,y,z,dx,dy,dz,throughput,forward)
         vertex,r,limit,_ = SURFACES[i]
         if not r:
             t = (vertex-z)/dz
             x,y,z = x+t*dx,y+t*dy,z+t*dz
+            # Only the annulus between incircle and circumcircle needs angles.
+            radius2 = x*x+y*y
+            valid = (t>=0)&(radius2<=limit**2)&(radius2<=(stop/np.cos(np.pi/blades))**2)
+            edge = valid & (radius2>stop**2)
             step = 2*np.pi/blades
-            phase = (np.arctan2(y,x)-np.deg2rad(rotation)+step/2)%step-step/2
-            valid = (t>=0)&(np.hypot(x,y)*np.cos(phase)<=stop)&(x*x+y*y<=limit**2)
+            phase = (np.arctan2(y[edge],x[edge])-np.deg2rad(rotation)+step/2)%step-step/2
+            valid[edge] = np.sqrt(radius2[edge])*np.cos(phase)<=stop
             x,y,z,dx,dy,dz,throughput = (v[valid] for v in (x,y,z,dx,dy,dz,throughput))
             continue
-        # Ray/sphere intersection. Select the cap containing the vertex.
-        oz = z-vertex-r
-        b = x*dx+y*dy+oz*dz
-        det = b*b-(x*x+y*y+oz*oz-r*r)
-        t = -b - np.sign(r)*(1 if forward else -1)*np.sqrt(np.maximum(det,0))
-        x,y,z = x+t*dx,y+t*dy,z+t*dz
-        valid = (det>=0)&(t>=-1e-9)&(x*x+y*y<=limit**2)
-        if i==0 and np.isscalar(throughput):
-            x,y,z = x[valid],y[valid],z[valid]
+        # Both outgoing paths share the intersection and Airy evaluation.
+        if shared is not None:
+            x,y,z,dx,dy,dz,throughput,forward,nx,ny,nz,ci,ratio,ct,reflectance = shared
+            shared = None
         else:
-            x,y,z,dx,dy,dz,throughput = (v[valid] for v in (x,y,z,dx,dy,dz,throughput))
-        if not x.size:
-            return x,y,x
-        factor = (1 if forward else -1)/r
-        # Normal points into incident medium.
-        nx,ny,nz = x*factor,y*factor,(z-vertex-r)*factor
-        ci = np.clip(-(dx*nx+dy*ny+dz*nz),0,1)
-        ni,nt = media[i:i+2] if forward else media[i:i+2][::-1]
-        ratio = ni/nt
-        k = 1-ratio**2*(1-ci**2)
-        ct = np.sqrt(np.maximum(k,0))
-        if film_nm is None:
-            reflectance = np.where(k<=0,1.,coating*fresnel(ci,ct,ni,nt))
-        else:
-            reflectance = film_reflectance(ci,ni,nt,nm,film_nm)
+            # Ray/sphere intersection. Select the cap containing the vertex.
+            oz = z-vertex-r
+            b = x*dx+y*dy+oz*dz
+            det = b*b-(x*x+y*y+oz*oz-r*r)
+            t = -b - np.sign(r)*(1 if forward else -1)*np.sqrt(np.maximum(det,0))
+            x,y,z = x+t*dx,y+t*dy,z+t*dz
+            valid = (det>=0)&(t>=-1e-9)&(x*x+y*y<=limit**2)
+            if i==0 and np.isscalar(throughput):
+                x,y,z = x[valid],y[valid],z[valid]
+            else:
+                x,y,z,dx,dy,dz,throughput = (v[valid] for v in (x,y,z,dx,dy,dz,throughput))
+            if not x.size:
+                return x,y,x
+            factor = (1 if forward else -1)/r
+            # Normal points into incident medium.
+            nx,ny,nz = x*factor,y*factor,(z-vertex-r)*factor
+            ci = np.clip(-(dx*nx+dy*ny+dz*nz),0,1)
+            ni,nt = media[i:i+2] if forward else media[i:i+2][::-1]
+            ratio = ni/nt
+            k = 1-ratio**2*(1-ci**2)
+            ct = np.sqrt(np.maximum(k,0))
+            if film_nm is None:
+                reflectance = np.where(k<=0,1.,coating*fresnel(ci,ct,ni,nt))
+            else:
+                reflectance = film_reflectance(ci,ni,nt,nm,film_nm)
+            if _cache is not None and path[:j] in BRANCHES:
+                _cache[path[:j]] = (x,y,z,dx,dy,dz,throughput,forward,nx,ny,nz,ci,ratio,ct,reflectance)
         if reflect:
             forward = not forward
             scale, shift = 1., 2*ci
@@ -219,7 +227,9 @@ def ghost_layer(shape, source, *, count, bands, fstop, blades, rotation,
                 valid = (a+i>=0)&(a+i<w)&(b+j>=0)&(b+j<h)
                 weights = power*(1-abs(u-a-i))*(1-abs(v-b-j))
                 np.add.at(image,((b+j)[valid],(a+i)[valid]),weights[valid])
-        total += image[:,:,None]*rgb
+        # Zero irradiance contributes nothing at this wavelength.
+        lit = np.flatnonzero(image)
+        total.reshape(-1,3)[lit] += image.ravel()[lit,None]*rgb
         norm += rgb
     area_ratio = (SURFACES[0][2]*2*fstop/FOCAL)**2
     total *= area_ratio*projected/(count*norm)

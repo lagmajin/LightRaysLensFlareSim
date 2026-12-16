@@ -16,6 +16,22 @@ sun = np.array([1., .68, .32], np.float32)
 white = np.array([1., .94, .82], np.float32)
 
 
+def pupil_intensity(pupil,size):
+    """Centered intensity for a real pupil on an even padded FFT grid."""
+    if size%2 or not np.isrealobj(pupil):
+        raise ValueError('Expected even FFT size and real pupil')
+    # Only nonzero pupil rows need a horizontal FFT. Real input implies
+    # I(-u,-v) = I(u,v), including for asymmetric dirt and odd blade counts.
+    rows = np.fft.rfft(pupil,n=size,axis=1)
+    half = (abs(np.fft.fft(rows,n=size,axis=0))**2).astype('f')
+    half = np.fft.fftshift(half,axes=0)
+    psf = np.empty((size,size),'f')
+    psf[:,size//2:] = half[:,:-1]
+    psf[0,:size//2] = half[0,:0:-1]
+    psf[1:,:size//2] = half[:0:-1,:0:-1]
+    return psf
+
+
 def diffraction(blades=7, fstop=11., pitch=4., rotation=0., wavelengths=range(400,721,10), *, transmission=None):
     """Fraunhofer PSF, equivalent-area pupil diameter D, pixel pitch in µm."""
     size, diameter = 2048, 256
@@ -28,8 +44,7 @@ def diffraction(blades=7, fstop=11., pitch=4., rotation=0., wavelengths=range(40
     pupil = inside.reshape(320,4,320,4).mean(axis=(1,3)).astype('f')
     if transmission is not None:
         pupil *= transmission
-    field = np.fft.fft2(pupil,s=(size,size))
-    psf = np.fft.fftshift(abs(field)**2).astype('f')
+    psf = pupil_intensity(pupil,size)
     # Detector coordinates in pixels. Integrate subpixels before mixing bands.
     axis = (np.arange(257*4,dtype='f')+.5)/4-128.5
     spectrum = np.zeros((257,257,3))

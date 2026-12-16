@@ -4,6 +4,8 @@
 
 **新作（各5秒）**　[夏の木漏れ日](examples/Forest.mp4) · [雨上がりの路地](examples/Tokyo.mp4) · [生成背景の撮影方法とHDR高速化の実測](docs/fast.md)
 
+[光学計算の削減と精度検証](docs/math.md)
+
 [![ベネチアの運河と逆光](examples/venice.jpg)](examples/Venice.mp4)
 
 **[ベネチアのパン映像（5秒）](examples/Venice.mp4) · [左右比較（左が元の投影、右が合成）](examples/Venice-AB.mp4)**

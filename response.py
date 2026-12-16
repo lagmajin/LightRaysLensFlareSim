@@ -43,14 +43,15 @@ def bake(hdr,path,output,cache=None,gain=10.,scatter=.004,threads=3,capture=None
         render(settings,capture=capture,basis=lambda i,planes:f.write(engine.pack(planes) if compact else planes))
 
 
-def replay(path,output,gain,scatter,threads=3,capture=None,preset='medium'):
+def replay(path,output,gain,scatter,threads=3,capture=None,preset='medium',simd='auto'):
     start=perf_counter()
     data=np.load(path,mmap_mode='r',allow_pickle=False)
     packed=data.shape==PACKED_SHAPE and data.dtype==np.uint32
     original=data.shape==SHAPE and data.dtype==np.float32
     if not (packed or original) or not data.flags.c_contiguous:
         raise ValueError('Incompatible response file')
-    engine=Fused(np.zeros((1,1,3),'f'),threads)
+    use_vector=simd=='avx2' or (simd=='auto' and original)
+    engine=Fused(np.zeros((1,1,3),'f'),threads,simd=use_vector)
     decode=engine.packed_decoder(gain,scatter) if packed else None
     cmd=['ffmpeg','-v','error','-n','-f','rawvideo','-pix_fmt','rgb24',
          '-s',f'{W}x{H}','-r','30','-i','-','-c:v','libx264','-preset',preset,'-crf','14',
@@ -67,7 +68,7 @@ def replay(path,output,gain,scatter,threads=3,capture=None,preset='medium'):
         p.stdin.close()
         if p.wait():
             raise RuntimeError('Encoding failed')
-    print(json.dumps(dict(total_s=perf_counter()-start,develop_s=compute)))
+    print(json.dumps(dict(total_s=perf_counter()-start,develop_s=compute,avx2=engine.simd)))
 
 
 if __name__=='__main__':
@@ -78,6 +79,8 @@ if __name__=='__main__':
     action.add_argument('--convert',action='store_true',help='Convert float response to compact NPY')
     action.add_argument('--bake',metavar='HDR',help='Create a new response from this HDR')
     p.add_argument('--compact',action='store_true',help='Bake a lossy 32-bit response')
+    p.add_argument('--simd',choices=['auto','scalar','avx2'],default='auto',
+                   help='Replay only. Auto selects AVX2 for float32 on supported CPUs')
     p.add_argument('--preset',choices=['medium','veryfast','ultrafast'],default='medium',help='H.264 preset for replay')
     p.add_argument('--cache')
     p.add_argument('--gain',type=float,default=10.)
@@ -86,6 +89,8 @@ if __name__=='__main__':
     a=p.parse_args()
     if not (0<=a.gain<=10000 and 0<=a.scatter<=1 and 1<=a.threads<=64):
         p.error('Invalid gain, scatter or thread count')
+    if (a.bake or a.convert) and a.simd!='auto':
+        p.error('--simd applies to replay only')
     if a.bake and a.preset!='medium':
         p.error('--preset applies to replay only')
     if a.compact and not a.bake:
@@ -95,4 +100,4 @@ if __name__=='__main__':
     elif a.bake:
         bake(a.bake,a.path,a.output,a.cache,a.gain,a.scatter,a.threads,compact=a.compact)
     else:
-        replay(a.path,a.output,a.gain,a.scatter,a.threads,preset=a.preset)
+        replay(a.path,a.output,a.gain,a.scatter,a.threads,preset=a.preset,simd=a.simd)

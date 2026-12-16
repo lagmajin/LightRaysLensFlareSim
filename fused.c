@@ -99,3 +99,63 @@ void pack_response(uint32_t *out, const float *src, int n, int threads) {
              | (quantize(src[i+n],17,111,2047)<<11)
              | (quantize(src[i+2*n],18,97,1023)<<22);
 }
+
+// CPU dispatch stays outside the AVX2 translation region.
+#if defined(__x86_64__) && defined(__GNUC__)
+#include <immintrin.h>
+int has_avx2(void) { return !!__builtin_cpu_supports("avx2"); }
+
+__attribute__((target("avx2")))
+static void develop_block(uint8_t *out, const float *src, const uint32_t *packed,
+                          const float *table, const int *lut, int n, int begin, int end,
+                          float gain, float scatter) {
+    const __m256i mask=_mm256_set1_epi32(2047);
+    for (int i=begin;i<end;i+=8) {
+        __m256 z;
+        if (packed) {
+            __m256i v=_mm256_loadu_si256((const __m256i *)(packed+i));
+            __m256 a=_mm256_i32gather_ps(table,_mm256_and_si256(v,mask),4);
+            __m256 b=_mm256_i32gather_ps(table+2048,_mm256_and_si256(_mm256_srli_epi32(v,11),mask),4);
+            __m256 c=_mm256_i32gather_ps(table+4096,_mm256_srli_epi32(v,22),4);
+            z=_mm256_add_ps(_mm256_add_ps(a,b),c);
+        } else {
+            __m256 a=_mm256_mul_ps(_mm256_set1_ps(1-scatter),_mm256_loadu_ps(src+i));
+            __m256 b=_mm256_mul_ps(_mm256_set1_ps(scatter),_mm256_loadu_ps(src+i+n));
+            __m256 c=_mm256_mul_ps(_mm256_set1_ps(gain),_mm256_loadu_ps(src+i+2*n));
+            z=_mm256_add_ps(_mm256_add_ps(a,b),c);
+        }
+        __m256i bits=_mm256_castps_si256(_mm256_max_ps(z,_mm256_setzero_ps()));
+        __m256i entry=_mm256_i32gather_epi32(lut,_mm256_srli_epi32(bits,16),4);
+        __m256i lo=_mm256_and_si256(bits,_mm256_set1_epi32(65535));
+        __m256i cut=_mm256_and_si256(entry,_mm256_set1_epi32(131071));
+        __m256i code=_mm256_srli_epi32(entry,17);
+        __m256i result=_mm256_add_epi32(code,_mm256_add_epi32(_mm256_set1_epi32(1),
+                                                  _mm256_cmpgt_epi32(cut,lo)));
+        __m128i shorts=_mm_packus_epi32(_mm256_castsi256_si128(result),_mm256_extracti128_si256(result,1));
+        _mm_storel_epi64((__m128i *)(out+i),_mm_packus_epi16(shorts,shorts));
+    }
+}
+
+void develop_vector(uint8_t *out,const float *src,const uint32_t *packed,const float *table,
+                    const int *lut,int n,float gain,float scatter,int threads) {
+    #pragma omp parallel for schedule(static) num_threads(threads)
+    for (int i=0;i<n/8;i+=1024) {
+        int end=(n/8-i<1024 ? n/8 : i+1024)*8;
+        develop_block(out,src,packed,table,lut,n,i*8,end,gain,scatter);
+    }
+    for (int i=n/8*8;i<n;i++) {
+        float z;
+        if (packed) {
+            uint32_t v=packed[i];
+            z=table[v&2047]+table[2048+((v>>11)&2047)]+table[4096+(v>>22)];
+        } else z=(1-scatter)*src[i]+scatter*src[i+n]+gain*src[i+2*n];
+        uint32_t bits;
+        memcpy(&bits,&z,4);
+        if (!(z>0)) bits=0;
+        int entry=lut[bits>>16];
+        out[i]=(entry>>17)+((bits&65535)>=(entry&131071u));
+    }
+}
+#else
+int has_avx2(void) { return 0; }
+#endif

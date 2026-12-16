@@ -21,12 +21,14 @@ def thresholds():
         above=display(mid.view('f'))>codes
         hi=np.where(above,mid,hi)
         lo=np.where(above,lo,mid)
-    hi[last==codes]=0xffffffff
+    # Rounding near saturation can make the upper endpoint one code lower.
+    # Never increment an already saturated code (uint8 would wrap to 0).
+    hi[last<=codes]=0xffffffff
     return codes,hi
 
 
 class Fused:
-    def __init__(self,sky,threads=3):
+    def __init__(self,sky,threads=3,simd=False):
         if not 1<=threads<=64 or sky.ndim!=3 or sky.shape[2]!=3 or not sky.size:
             raise ValueError('Expected RGB sky and 1..64 threads')
         self.threads=threads
@@ -41,6 +43,14 @@ class Fused:
         self.lib.develop_packed.argtypes=[p,p,i,p,p,p,i]
         self.lib.pack_response.restype=self.lib.develop_packed.restype=None
         self.lib.gather.restype=self.lib.encode.restype=self.lib.develop.restype=None
+
+        self.simd=simd and bool(self.lib.has_avx2())
+        if self.simd:
+            self.lib.develop_vector.argtypes=[p,p,p,p,p,i,f,f,i]
+            self.lib.develop_vector.restype=None
+            # The 17th bit distinguishes a bin with no transition from 65535.
+            cuts=np.where(self.cut==0xffffffff,65536,self.cut&65535)
+            self.lut=((self.codes.astype(np.uint32)<<17)|cuts).astype(np.int32)
 
     def pack(self,planes):
         if (planes.ndim!=4 or planes.shape[0]!=3 or planes.shape[-1]!=3
@@ -65,6 +75,10 @@ class Fused:
                 or words.size>=2**31 or not words.flags.c_contiguous):
                 raise ValueError('Expected contiguous packed RGB')
             out=np.empty(words.shape,'uint8')
+            if self.simd:
+                self.lib.develop_vector(out.ctypes.data,None,words.ctypes.data,table.ctypes.data,
+                                        self.lut.ctypes.data,out.size,0.,0.,self.threads)
+                return out
             self.lib.develop_packed(out.ctypes.data,words.ctypes.data,out.size,
                 table.ctypes.data,self.codes.ctypes.data,self.cut.ctypes.data,self.threads)
             return out
@@ -76,6 +90,10 @@ class Fused:
             or not planes.flags.c_contiguous or planes.dtype!=np.float32):
             raise ValueError('Expected three contiguous RGB float planes and valid controls')
         out=np.empty(planes.shape[1:],'uint8')
+        if self.simd:
+            self.lib.develop_vector(out.ctypes.data,planes.ctypes.data,None,None,
+                                    self.lut.ctypes.data,out.size,gain,scatter,self.threads)
+            return out
         self.lib.develop(out.ctypes.data,planes.ctypes.data,out.size,gain,scatter,
                          self.codes.ctypes.data,self.cut.ctypes.data,self.threads)
         return out

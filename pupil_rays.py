@@ -1,0 +1,48 @@
+"""Geometric ray displacements for the 35 mm rack-focus experiment."""
+from dataclasses import dataclass
+import numpy as np
+
+from rack_focus import NEAR, FAR, PITCH, radius
+
+
+def pupil(count, blades=0, rotation=0.):
+    """Equal-area spiral on a disk, clipped by the actual straight blade edges."""
+    if not isinstance(count,int) or not 16<=count<=1048576:
+        raise ValueError('Expected 16 to 1048576 pupil samples')
+    if blades not in (0,*range(3,33)) or not np.isfinite(rotation):
+        raise ValueError('Invalid aperture')
+    i=np.arange(count)
+    rho=np.sqrt((i+.5)/count)
+    angle=i*(np.pi*(3-np.sqrt(5)))
+    if blades:
+        sector=2*np.pi/blades
+        folded=(angle-np.deg2rad(rotation)+sector/2)%sector-sector/2
+        keep=rho*np.cos(folded)<=np.cos(sector/2)
+        rho,angle=rho[keep],angle[keep]
+    return np.column_stack((rho*np.cos(angle),rho*np.sin(angle)))
+
+
+@dataclass(frozen=True)
+class Prescription:
+    # Longitudinal ray intercept difference in micrometres at f/1.
+    spherical: float=0.
+
+    def __post_init__(self):
+        if not abs(self.spherical)<=1600:
+            raise ValueError('Expected spherical aberration within 1600 micrometres')
+
+    def error(self,points,fstop):
+        """Signed radial offset per unit pupil coordinate, in sensor pixels."""
+        if not 1<=fstop<=32:
+            raise ValueError('Expected f/1 to f/32')
+        rho2=np.sum(points**2,axis=1)
+        # Primary longitudinal spherical aberration grows quadratically with
+        # aperture radius. Balance at the minimum RMS spot for the full disk.
+        shift=self.spherical*(rho2-2/3)/fstop**2
+        return shift/(2*fstop*PITCH*1e6)
+
+    def rays(self,points,focus,fstop=1.2):
+        if not NEAR<=focus<=FAR:
+            raise ValueError('Focus outside the two reference planes')
+        error=self.error(points,fstop)
+        return tuple(points*(radius(z,focus,fstop)+error)[:,None] for z in (FAR,NEAR))

@@ -10,6 +10,8 @@
 
 [反射防止膜の比較動画](examples/Venice-Film.mp4) では、同じ光源で左に未コート、右に100 nmの単層膜を表示します。[計算方法と波長別の反射率](docs/optics.md#単層反射防止膜の比較実験)
 
+**[HDR面光源版](examples/Venice-Clear.mp4) · [点光源との比較](examples/Venice-Solar-AB.mp4) · [追加文献5本と露光実験](docs/solar.md)**
+
 ## 試す
 
 リポジトリ直下で次のコマンドを実行し、ブラウザで [LUMA](http://127.0.0.1:8000/) を開いて光源をドラッグします。
@@ -43,7 +45,7 @@ Python 3.12、Chromium、FFmpeg（libx264）を使ったLinux環境で検証し�
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements-daylight.txt playwright
-python -m unittest test_daylight test_lens test_exposure
+python -m unittest test_daylight test_lens test_exposure test_sunlight
 python benchmark_lens.py
 ```
 

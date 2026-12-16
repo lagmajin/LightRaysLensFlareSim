@@ -1,0 +1,142 @@
+"""Linear HDR solar-disc integration for the Venice pan."""
+import argparse
+from concurrent.futures import ProcessPoolExecutor
+import json
+import subprocess
+from time import perf_counter
+
+import cv2 as cv
+import numpy as np
+
+from canal import F, H, N, W, camera, display, key
+from daylight import diffraction, illuminate
+
+
+def separate(hdr, floor=50.):
+    """Detach the connected solar core, retaining the surrounding sky."""
+    h,w=hdr.shape[:2]
+    peak=hdr.max(axis=2)
+    sy,sx=np.unravel_index(peak.argmax(),peak.shape)
+    if peak[sy,sx]<=floor:
+        raise ValueError('No solar core above the radiance threshold')
+    _,labels=cv.connectedComponents((peak>floor).astype('uint8'))
+    y,x=np.where(labels==labels[sy,sx])
+    sky=hdr.copy()
+    sky[y,x]*=(floor/peak[y,x])[:,None]
+    # Exact equirectangular texel solid angle, then on-axis pixel units.
+    lat=(.5-(y+.5)/h)*np.pi
+    omega=(2*np.pi/w)*2*np.sin(np.pi/(2*h))*np.cos(lat)
+    weights=(hdr[y,x]-sky[y,x])*omega[:,None]*F**2
+    lon=(x-sx)*2*np.pi/w
+    return sky,(sy,sx),((.5-(sy+.5)/h)*np.pi), (lon,lat,weights)
+
+
+def halo(radius=300, width=12.):
+    """Empirical power-law wings with unit integral per channel."""
+    y,x=np.mgrid[-radius:radius+1,-radius:radius+1]
+    a=(1+(x*x+y*y)/width**2)**-1.35
+    return np.repeat((a/a.sum()).astype('f')[:,:,None],3,axis=2)
+
+
+def disc(directions,yaw,pitch):
+    lon,lat,weights=directions
+    u=np.cos(lat)*np.sin(yaw+lon)
+    z=np.cos(lat)*np.cos(yaw+lon)
+    v=np.sin(lat)*np.cos(pitch)-z*np.sin(pitch)
+    d=np.sin(lat)*np.sin(pitch)+z*np.cos(pitch)
+    if np.any(d<=0):
+        raise ValueError('Solar disc outside the forward hemisphere')
+    # Perspective solid-angle Jacobian d^-3 times cos^4 illumination.
+    return W/2+F*u/d,H/2-F*v/d,weights*d[:,None]
+
+
+def deposit(shape,x,y,rgb):
+    """Bilinear forward splat. Do not renormalize clipped light."""
+    h,w=shape
+    a,b=np.floor(x).astype(int),np.floor(y).astype(int)
+    out=np.zeros((h,w,3),'f')
+    for i,j in ((0,0),(1,0),(0,1),(1,1)):
+        keep=(a+i>=0)&(a+i<w)&(b+j>=0)&(b+j<h)
+        coeff=(1-abs(x-a-i))*(1-abs(y-b-j))
+        np.add.at(out,((b+j)[keep],(a+i)[keep]),(rgb*coeff[:,None])[keep])
+    return out
+
+
+def finite_psf(kernel,points,source):
+    # Local footprint changes with field angle. Filter the symmetric PSF
+    # with the projected source as a small flipped convolution kernel.
+    x,y,power=points
+    offset=np.rint(source).astype(int)
+    dx,dy=x-offset[0],y-offset[1]
+    r=int(np.ceil(max(abs(dx).max(),abs(dy).max())))
+    stamp=deposit((2*r+1,2*r+1),dx+r,dy+r,power)
+    out=np.empty_like(kernel)
+    for k in range(3):
+        out[:,:,k]=cv.filter2D(kernel[:,:,k],-1,stamp[::-1,::-1,k],borderType=cv.BORDER_CONSTANT)
+    return offset,np.maximum(out,0)
+
+
+def render(args):
+    start=perf_counter()
+    hdr=cv.imread(args.hdr,cv.IMREAD_UNCHANGED)
+    if hdr is None or hdr.dtype!=np.float32 or hdr.ndim!=3 or hdr.shape[2]!=3:
+        raise ValueError('Expected a float RGB panorama')
+    sky,(sy,sx),latitude,directions=separate(hdr[:,:,::-1])
+    h,w=sky.shape[:2]
+    keys=list(range(0,N,6))+[N-1]
+    with ProcessPoolExecutor(4) as pool:
+        layers=list(pool.map(key,[(i,latitude,100.) for i in keys]))
+    kernel=diffraction(rotation=12)
+    wings=halo()
+    y,x=np.mgrid[:H,:W].astype('f')
+    u,v=(x-W/2)/F,(H/2-y)/F
+    ready=perf_counter()
+    flux=[]
+    cmd=['ffmpeg','-v','error','-n','-f','rawvideo','-pix_fmt','rgb24','-s',f'{W}x{H}',
+         '-r','30','-i','-','-c:v','libx264','-crf','14','-pix_fmt','yuv420p',
+         '-movflags','+faststart',args.output]
+    with subprocess.Popen(cmd,stdin=subprocess.PIPE) as p:
+        for frame in range(N):
+            acc=np.zeros((H,W,3),'f')
+            energy=0.
+            for k in range(args.samples):
+                t=frame+((k+.5)/args.samples-.5)*args.shutter/360
+                yaw,pitch,source,depth=camera(t,latitude)
+                forward=np.cos(pitch)-v*np.sin(pitch)
+                up=np.sin(pitch)+v*np.cos(pitch)
+                mx=sx+(np.arctan2(u,forward)-yaw)*w/(2*np.pi)
+                my=h*(.5-np.arctan2(up,np.hypot(u,forward))/np.pi)-.5
+                plate=cv.remap(sky,mx.astype('f'),my.astype('f'),cv.INTER_LINEAR,borderMode=cv.BORDER_WRAP)
+                points=disc(directions,yaw,pitch)
+                total=points[2].sum(axis=0)
+                energy+=total.mean()
+                pos,core=finite_psf(kernel,points,source)
+                illuminate(plate,pos,core,1-args.scatter)
+                illuminate(plate,source,wings,total*args.scatter)
+                j=min(max(0,int(t//6)),len(keys)-2)
+                f=np.clip((t-keys[j])/(keys[j+1]-keys[j]),0,1)
+                ghost=cv.addWeighted(layers[j],1-f,layers[j+1],f,0)
+                plate+=ghost*(total*args.gain).astype('f')
+                acc+=plate
+            flux.append(energy/args.samples)
+            p.stdin.write(display(acc/args.samples))
+        p.stdin.close()
+        if p.wait():
+            raise RuntimeError('Encoding failed')
+    print(json.dumps(dict(samples=args.samples,frames=N,setup_s=ready-start,
+        render_s=perf_counter()-ready,max_flux_step=float(np.max(np.abs(np.diff(flux)))/np.mean(flux)),
+        solar_texels=len(directions[0]),incident_rgb=directions[2].sum(axis=0).tolist())))
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser()
+    parser.add_argument('hdr')
+    parser.add_argument('output')
+    parser.add_argument('--scatter',type=float,default=.025)
+    parser.add_argument('--gain',type=float,default=30.)
+    parser.add_argument('--samples',type=int,default=4)
+    parser.add_argument('--shutter',type=float,default=180.)
+    args=parser.parse_args()
+    if not (0<=args.scatter<=1 and 1<=args.samples<=64 and 0<=args.shutter<=360 and 0<=args.gain<=10000):
+        parser.error('Invalid exposure parameters')
+    render(args)

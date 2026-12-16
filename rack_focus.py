@@ -116,11 +116,12 @@ def render(args):
         raise ValueError('Expected Zwinger Night 2K HDR')
     center=(222.,6.)
     exposure=.45
-    if args.rays or args.spherical or args.axial:
+    if args.rays or args.spherical or args.axial or args.ripple:
         from pupil_render import RayScene
         from pupil_rays import Prescription
         scene=RayScene(project_background(a[:,:,::-1],center),brass(),PAD)
-        prescription=Prescription(spherical=args.spherical,axial=args.axial)
+        prescription=Prescription(spherical=args.spherical,axial=args.axial,
+                                  ripple=args.ripple,rings=args.rings)
 
         def frame(focus,x):
             light=scene.linear(focus,x,prescription,args.rays or 4096,args.blades,args.rotation,
@@ -156,10 +157,14 @@ if __name__=='__main__':
                         help='Signed edge-to-axis longitudinal error in micrometres at f/1')
     parser.add_argument('--axial',type=float,default=0.,
                         help='Signed green-to-red focal separation in micrometres')
+    parser.add_argument('--ripple',type=float,default=0.,
+                        help='Optical path ripple amplitude in micrometres')
+    parser.add_argument('--rings',type=float,default=7.,
+                        help='Radial cycles at f/1')
     args=parser.parse_args()
     if not (1<=args.fstop<=32 and 0<=args.clip<=1):
         parser.error('Expected fstop 1..32 and clip 0..1')
-    if args.strips is not None and (args.spherical or args.axial or not 16<=args.strips<=2048):
+    if args.strips is not None and (args.spherical or args.axial or args.ripple or not 16<=args.strips<=2048):
         parser.error('Strips require an ideal aperture and 16..2048 subdivisions')
     if args.rays is not None and not 16<=args.rays<=1048576:
         parser.error('Expected 16..1048576 rays')
@@ -167,4 +172,6 @@ if __name__=='__main__':
         parser.error('Invalid aperture geometry')
     if not (abs(args.spherical)<=1600 and abs(args.axial)<=600):
         parser.error('Expected |spherical| <= 1600 and |axial| <= 600')
+    if not (abs(args.ripple)<=.8 and 1<=args.rings<=16):
+        parser.error('Expected |ripple| <= 0.8 and 1..16 rings')
     render(args)

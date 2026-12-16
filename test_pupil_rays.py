@@ -45,3 +45,15 @@ class PupilTests(unittest.TestCase):
         self.assertGreater(spread(0,NEAR,1),spread(0,NEAR,0))
         self.assertLess(spread(1,FAR,1),spread(1,FAR,0))
         np.testing.assert_allclose(model.error(p,2,0),.5*model.error(p,1,0))
+
+    def test_ripple_is_optical_path_gradient(self):
+        from rack_focus import PITCH
+        p=np.column_stack((np.linspace(0,1,51),np.zeros(51)))
+        lens=Prescription(ripple=.18,rings=6.5)
+        for f in (1.,1.8,4.):
+            def path(x):
+                return lens.ripple*np.cos(2*np.pi*lens.rings*x/f)
+            rho=p[:,0]
+            dx=1e-6
+            slope=(path(rho+dx)-path(rho-dx))/(2*dx)
+            np.testing.assert_allclose(lens.error(p,f)*rho,2*f*slope/(PITCH*1e6),atol=1e-8)

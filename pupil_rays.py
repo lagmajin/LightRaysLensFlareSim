@@ -28,6 +28,8 @@ class Prescription:
     spherical: float=0.
     # Residual green-to-red focal separation of an illustrative achromat (um).
     axial: float=0.
+    ripple: float=0.  # optical path amplitude at the exit pupil, micrometres
+    rings: float=7.   # cycles across the radius of the f/1 pupil
 
     def __post_init__(self):
         if not abs(self.spherical)<=1600:
@@ -35,6 +37,9 @@ class Prescription:
 
         if not abs(self.axial)<=600:
             raise ValueError('Expected axial colour within 600 micrometres')
+
+        if not (abs(self.ripple)<=.8 and 1<=self.rings<=16):
+            raise ValueError('Expected |ripple| <= 0.8 micrometres and 1..16 rings')
 
     def error(self,points,fstop,channel=1):
         """Signed radial offset per unit pupil coordinate, in sensor pixels."""
@@ -48,7 +53,13 @@ class Prescription:
             raise ValueError('Expected RGB channel 0, 1 or 2')
         # Red and blue have nearly coincident foci, leaving secondary colour.
         shift=shift+self.axial*(-.5,.5,-.35)[channel]
-        return shift/(2*fstop*PITCH*1e6)
+        error=shift/(2*fstop*PITCH*1e6)
+        if self.ripple:
+            # OPD = A cos(k rho / N). Convert its slope to transverse error.
+            # sin(k rho / N) / rho has a finite on-axis limit.
+            k=2*np.pi*self.rings
+            error-=2*self.ripple*k*k*np.sinc(2*self.rings*np.sqrt(rho2)/fstop)/(fstop*PITCH*1e6)
+        return error
 
     def rays(self,points,focus,fstop=1.2,channel=1):
         if not NEAR<=focus<=FAR:

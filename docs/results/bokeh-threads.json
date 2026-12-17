@@ -1,0 +1,78 @@
+{
+  "uniform16384": {
+    "median_wall_ms": {
+      "1": 6424.589562499023,
+      "2": 4677.276431502833,
+      "3": 3513.5974410004565,
+      "4": 2653.8332860000082
+    },
+    "sha256": {
+      "vignaioli_night_0": "1622877a588b27e3c7295c36aa33f3c19f3b2f272818d63352d8c16a0c1dd507",
+      "vignaioli_night_74": "ed3b5aff175b124b5c1e925c1b6b5224253fcc4066fd39ec6510645d9fbc4d09",
+      "vignaioli_night_149": "b101ea424c6aff5dd5d868b57458b10c536ddd31f698649f103b43ec569a1f3c",
+      "zwinger_night_0": "9c12fe314016a74ca0ec04a2ae3f79df3f530576d8a8b95d260a2d754d53d82d",
+      "zwinger_night_74": "cc0ff57779872e025a829adefccce2defe8709d05b9b14032bf2e93da3a07b6f",
+      "zwinger_night_149": "15360b8eb214b0b197ce6bb5377f45e6ab0cbe849f9e66135bc5d892fa313d4f",
+      "modern_buildings_night_0": "75d2354a5430a55f85e1704c12f0ae4c2dbbc8b7d4c681e6f4362abea847173d",
+      "modern_buildings_night_74": "a3e476ad019c02c46e42f504e8faab9e2d3ef4f3b9d3ab3cb6ca6fe1402a4b2d",
+      "modern_buildings_night_149": "23939b64f37fef44f26e4ddb5642adf95cc8a523f028cfd33864b21b4ac7dd29"
+    }
+  },
+  "uniform4096": {
+    "median_wall_ms": {
+      "1": 1624.7338930006663,
+      "2": 1163.2950634993904,
+      "3": 882.9969465004979,
+      "4": 685.5165644992667
+    },
+    "sha256": {
+      "vignaioli_night_0": "a908012d85aea2257f5d0eb2231741d3a88ff99a910231bf16ffcf559a1f121e",
+      "vignaioli_night_74": "8c18a11df65aabb82f5a339ae1fd17149ceb70b70f58c5f105345928f8572f6f",
+      "vignaioli_night_149": "aa7a598d5b2326c876a910643b46abcdc8836697ef4df8881cd789668bbaf684",
+      "zwinger_night_0": "5995873fde7a8d46f33adab144998f9da013bc1c384be94738b924fda7738f0c",
+      "zwinger_night_74": "f33e329ad877ce86a5fac3d45f539cc9334f4ed2461f197bb58df8a39a4f8e48",
+      "zwinger_night_149": "12e3dc122e837c55f9f43d598e1354f69e0d3d49f510ce6c70f68e3a3c1b8414",
+      "modern_buildings_night_0": "bec5003bd819756244ef171ae00604bb69221471e6131e7da8da93e308f99c92",
+      "modern_buildings_night_74": "cae08634bd50d20371f4f174db14e8f9bbe7017888fd25530e14a27db5c36c91",
+      "modern_buildings_night_149": "c7c88c45e3882ea74ef1ba390f458b45507ae72c3052a57b020ab33e1aaceaf7"
+    }
+  },
+  "split1024": {
+    "median_wall_ms": {
+      "1": 1285.5957184947329,
+      "2": 798.4246360028919,
+      "3": 655.8836119947955,
+      "4": 499.87224500000593
+    },
+    "sha256": {
+      "vignaioli_night_0": "0ca8fca1b4f86a656cf9a193eded0edd727b580df9633663080f4877645ec7d3",
+      "vignaioli_night_74": "ff4b697c2cd9386e408b576745b5f39205a117a380b036809448207fc7fa79ed",
+      "vignaioli_night_149": "e256a1f031d54044f4e4f0056355d11f87aa5c0f4b61560a71929f78d77252d0",
+      "zwinger_night_0": "c45d35757cfef3722bedb2ec6d715d9e5a304eb00815142c8125a72c71f13113",
+      "zwinger_night_74": "ddb23ca791f8d0e1529fd74901c02a348b8f133129ad8a9d222be3b6250010be",
+      "zwinger_night_149": "cee8c8da49acabb1496661739a752c0e5b08ebd4109c0ad3903852fa89019876",
+      "modern_buildings_night_0": "2c802d9b44d9c2cbba35692a2b06122bc2e21c9971c09681c6081d64ea509b0e",
+      "modern_buildings_night_74": "0ea8db83730dab6d0d311f94dd89f664b0da02a2ebba497755e70be2baa865bc",
+      "modern_buildings_night_149": "f0c8c2efb7efa3f7623a848987eb2374275f39f4ff3db63d2dd63d9d2e03f869"
+    }
+  },
+  "bright65536": {
+    "median_wall_ms": {
+      "1": 3627.5133175004157,
+      "2": 2124.0012280031806,
+      "3": 1859.2665809992468,
+      "4": 1395.7589855017432
+    },
+    "sha256": {
+      "vignaioli_night_0": "4a406ad838bcfa1a9061c8ef27ab56a67a16c4b8c071f2a6a65e761fabe1e928",
+      "vignaioli_night_74": "088f2e789868a686d3c645717fcd1e3f690819829f7750ce95b5e7789ef6f78a",
+      "vignaioli_night_149": "fa73938519bdd8ae9d0bcc4ce6d3609c85c0025db737773188bdfbbb187ef784",
+      "zwinger_night_0": "7255c15496c4af6c51d3e7bba5ba20adcc4760bc51174808d424ec7469018b30",
+      "zwinger_night_74": "e4e45ea6ca78301fa56a6edafaf60f80237525cf76bbf310c1934b709bf71875",
+      "zwinger_night_149": "ab14f6d9477953175cf7513f067197c95e90a9b965d63e24955845cee3f56908",
+      "modern_buildings_night_0": "c0f53d4170fb210078308e96fd5a4dc1539432543a723280f25c3605fc18c5a5",
+      "modern_buildings_night_74": "c66a93196dc3e0ef649aa56ca9adf5354f103d8eee8c49b7eaa42935f9424884",
+      "modern_buildings_night_149": "debb6f4d6af42b605f39d27a74a08c873e53ff246638ac0d2d64932eb9df9893"
+    }
+  }
+}

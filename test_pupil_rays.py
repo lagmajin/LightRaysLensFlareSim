@@ -65,3 +65,17 @@ class PupilTests(unittest.TestCase):
         far=spot(points,Prescription(-1200),30)
         np.testing.assert_allclose(near.sum((0,1),dtype='d'),16,rtol=1e-5)
         np.testing.assert_allclose(near,far[::-1,::-1],atol=1e-8)
+
+    def test_circular_intersection(self):
+        from benchmark_pupil_field import overlap
+        area,shift=overlap([0.,.12,2.12,3.])
+        np.testing.assert_array_equal(area,[1,1,0,0])
+        np.testing.assert_array_equal(shift,0.)
+        with self.assertRaises(ValueError):
+            overlap(-1.)
+        x=np.linspace(-1,1,100001)
+        for d in (.15,.5,1.,1.12,1.7):
+            height=2*np.sqrt(np.maximum(0,np.minimum(1-x*x,1.12**2-(x-d)**2)))
+            flux,center=overlap(d)
+            self.assertAlmostEqual(float(flux),height.mean()*2/np.pi,delta=2e-5)
+            self.assertAlmostEqual(float(center),np.sum(x*height)/height.sum(),delta=1e-6)

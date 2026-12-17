@@ -35,6 +35,12 @@ def reference(bg,fg,pad,center,table,clip):
 
 @unittest.skipUnless(Path(__file__).with_name('pupil_native.so').exists(),'make pupil_native.so')
 class RenderTests(unittest.TestCase):
+    def test_clipped_first_moment(self):
+        from benchmark_pupil_field import measure
+        for row in measure(64,36,(0.,.88),(4096,)):
+            self.assertLess(row['flux_max'],.004)
+            self.assertLess(row['shift_px_max'],.12)
+
     def test_mechanical_vignetting(self):
         scene=RayScene.layered(np.ones_like(self.bg),np.zeros((120,135,4),'f'),50)
         y,x=np.mgrid[:20,:35]

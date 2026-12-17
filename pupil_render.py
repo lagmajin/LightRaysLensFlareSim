@@ -1,5 +1,6 @@
 """Native integrator for arbitrary ray offsets from pupil_rays."""
 import ctypes as ct
+import os
 from copy import copy
 from functools import lru_cache
 from pathlib import Path
@@ -64,12 +65,16 @@ class RayScene:
         if sparse and self.alpha is None:
             raise ValueError('Sparse traversal expects an RGBA foreground')
         flags=int(bool(vectorize))+2*int(bool(sparse))+4*int(bool(vignette))
+        if vectorize and os.getenv('LUMA_EXPERIMENTAL_AVX512')=='1':
+            flags|=8
         alpha=self.alpha.ctypes.data if self.alpha is not None else None
         for c in range(3):
             table_c=rays[c if len(rays)==3 else 0]
             code=_plane()(self.bg[c].ctypes.data,self.fg[c].ctypes.data,out[c].ctypes.data,
                           w,h,self.pad,self.fg.shape[2]-3,center,-(center-w/2)*NEAR/FAR,
                           table_c.ctypes.data,len(table_c),clip,threads,flags,alpha)
+            if code==5:
+                raise RuntimeError('Experimental AVX-512 unavailable on this CPU or compiler')
             if code:
                 raise ValueError(f'Invalid ray geometry or empty pupil ({code})')
         return out.transpose(1,2,0).copy()

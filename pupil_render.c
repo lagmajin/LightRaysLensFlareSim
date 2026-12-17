@@ -147,6 +147,14 @@ int pupil_avx2(void) {
 #endif
 }
 
+int pupil_avx512(void) {
+#if HAS_X86_TARGET && !defined(__clang__)
+    return !!__builtin_cpu_supports("avx512f");
+#else
+    return 0;
+#endif
+}
+
 #define ROW_PARAMS const float *bg,const float *fg,float *out,int w,int h,int y, \
     int bw,int fw,int post,const Ray *rays,int count,double clip,Layer layer
 #define ROW_ARGS bg,fg,out,w,h,y,bw,fw,post,rays,count,clip,layer
@@ -224,6 +232,12 @@ __attribute__((target("avx2")))
 static int wide(ROW_PARAMS) {
     return render_row(ROW_ARGS);
 }
+#if !defined(__clang__)
+__attribute__((target("avx512f,prefer-vector-width=512")))
+static int experimental(ROW_PARAMS) {
+    return render_row(ROW_ARGS);
+}
+#endif
 #endif
 
 // Each row of the ray table contains pupil x,y and signed image offsets
@@ -231,6 +245,7 @@ static int wide(ROW_PARAMS) {
 int pupil_integrate(const float *bg,const float *fg,float *dst,int w,int h,int pad,
           int post,double center,double backshift,const double *data,
           int count,double clip,int threads,int vectorize,const float *alpha) {
+    if((vectorize&8) && !pupil_avx512())return 5;
     if(w<1||w>8192||h<1||h>8192||pad<2||pad>1024||post<2||post>8192||
        !(center>=-w&&center<=2*w)||!(fabs(backshift)<pad)||
        !(clip>=0&&clip<=1)||count<1||count>1048576||threads<1||threads>64)
@@ -285,6 +300,9 @@ int pupil_integrate(const float *bg,const float *fg,float *dst,int w,int h,int p
     int (*scan)(ROW_PARAMS)=baseline;
 #if HAS_X86_TARGET
     if((vectorize&1) && pupil_avx2())scan=wide;
+#if !defined(__clang__)
+    if(vectorize&8)scan=experimental;
+#endif
 #else
     (void)vectorize;
 #endif

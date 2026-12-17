@@ -65,6 +65,43 @@ class RenderTests(unittest.TestCase):
             wide=self.scene.linear(*args,vectorize=True,threads=3)
             np.testing.assert_array_equal(base,wide)
 
+    def test_layered_occlusion(self):
+        rng=np.random.default_rng(197)
+        rgba=rng.random((*self.bg.shape[:2],4),dtype=np.float32)
+        rgba[:45,:,3]=0
+        rgba[:,55:67,3]=0
+        rgba[48:64,70:75,3]=1
+        scene=RayScene.layered(self.bg,rgba,50)
+        ys,xs=np.mgrid[:20,:35]
+        model=Prescription(550,160,.21)
+        points=pupil(101)
+        center=15.25
+        received=scene.linear(.75,center,model,count=len(points))
+        for c in range(3):
+            accum=np.zeros((20,35))
+            hits=np.zeros_like(accum)
+            premul=rgba.copy()
+            premul[:,:,:3]*=rgba[:,:,3:]
+            for (u,v),(bx,by),(fx,fy) in zip(points,*model.rays(points,.75,1.2,c)):
+                valid=(.62*(2*xs+1-35)/35-u)**2+(.62*(2*ys+1-20)/35-v)**2<=1.12**2
+                a=sample(premul,xs+50+fx-(center-17.5),ys+50+fy)
+                b=sample(self.bg,xs+50+bx-(center-17.5)*NEAR/FAR,ys+50+by)
+                accum+=valid*(a[:,:,c]+(1-a[:,:,3])*b[:,:,c])
+                hits+=valid
+            np.testing.assert_allclose(received[:,:,c],accum/hits,atol=2e-6)
+
+    def test_transparent_foreground(self):
+        rgba=np.zeros((*self.bg.shape[:2],4),'f')
+        rgba[:,:,:3]=20.
+        scene=RayScene.layered(self.bg,rgba,50)
+        out=scene.linear(FAR,17.5,count=64)
+        np.testing.assert_allclose(out,self.bg[50:-50,50:-50],atol=1e-6)
+        with self.assertRaises(ValueError):
+            scene.linear(FAR,65)
+        rgba[42,13,3]=1.01
+        with self.assertRaises(ValueError):
+            RayScene.layered(self.bg,rgba,50)
+
     def test_bad_inputs(self):
         for x in (np.nan,500.,-500.):
             with self.assertRaises(ValueError):

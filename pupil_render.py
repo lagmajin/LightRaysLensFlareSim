@@ -11,10 +11,10 @@ from rack_focus import NEAR,FAR
 
 @lru_cache(maxsize=1)
 def _plane():
-    fn=ct.CDLL(str(Path(__file__).with_name('pupil_native.so'))).pupil_plane
+    fn=ct.CDLL(str(Path(__file__).with_name('pupil_native.so'))).pupil_integrate
     fn.restype=ct.c_int
     fn.argtypes=([ct.c_void_p]*3+[ct.c_int]*4+[ct.c_double]*2+
-                 [ct.c_void_p,ct.c_int,ct.c_double,ct.c_int,ct.c_int])
+                 [ct.c_void_p,ct.c_int,ct.c_double,ct.c_int,ct.c_int,ct.c_void_p])
     return fn
 
 
@@ -27,6 +27,18 @@ class RayScene:
         self.bg=np.ascontiguousarray(background.transpose(2,0,1),'f')
         self.fg=np.ascontiguousarray(post.transpose(2,0,1),'f')
         self.pad=pad
+        self.alpha=None
+
+    @classmethod
+    def layered(cls,background,rgba,pad):
+        """Use a padded foreground with linear straight RGB and coverage in [0,1]."""
+        if (rgba.shape!=(*background.shape[:2],4) or not np.isfinite(rgba).all()
+                or np.min(rgba)<0 or np.max(rgba[:,:,3])>1):
+            raise ValueError('Expected finite nonnegative foreground and alpha in [0,1]')
+        alpha=np.ascontiguousarray(rgba[:,:,3],'f')
+        scene=cls(background,rgba[:,:,:3]*alpha[:,:,None],pad)
+        scene.alpha=alpha
+        return scene
 
     def integrate(self,table,center,clip=.62,threads=3,vectorize=True):
         rays=np.ascontiguousarray(table,'d')
@@ -37,11 +49,12 @@ class RayScene:
             raise ValueError('Expected a shared table or RGB tables of six coordinates per ray')
         h,w=self.bg.shape[1]-2*self.pad,self.bg.shape[2]-2*self.pad
         out=np.empty((3,h,w),'f')
+        alpha=self.alpha.ctypes.data if self.alpha is not None else None
         for c in range(3):
             table_c=rays[c if len(rays)==3 else 0]
             code=_plane()(self.bg[c].ctypes.data,self.fg[c].ctypes.data,out[c].ctypes.data,
                           w,h,self.pad,self.fg.shape[2]-3,center,-(center-w/2)*NEAR/FAR,
-                          table_c.ctypes.data,len(table_c),clip,threads,int(vectorize))
+                          table_c.ctypes.data,len(table_c),clip,threads,int(vectorize),alpha)
             if code:
                 raise ValueError(f'Invalid ray geometry or empty pupil ({code})')
         return out.transpose(1,2,0).copy()

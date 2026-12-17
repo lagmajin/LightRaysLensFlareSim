@@ -43,6 +43,25 @@ static inline void edge_pixel(float *out,int x,const float *bg,const float *fg,
            +(1.f-alpha)*sample(bg,x+r->back.dx,bw,r->back);
 }
 
+typedef struct {
+    const float *alpha;
+    int *bounds;
+} Layer;
+
+// Premultiplied colour and coverage are interpolated at the SAME pupil point.
+// Multiplying separately blurred layers would leak light through silhouettes.
+static inline __attribute__((always_inline)) void layered_span(
+        float *restrict out,const float *b,const float *f,const float *a,
+        int stride,const Ray *r,int start,int end) {
+    #pragma omp simd
+    for(int x=start;x<end;x++) {
+        int k=x+r->front.dx;
+        float alpha=sample(a,k,stride,r->front);
+        float back=sample(b,x+r->back.dx,stride,r->back);
+        out[x]+=sample(f,k,stride,r->front)+(1-alpha)*back;
+    }
+}
+
 // Specialize the complete scanline so that there is no indirect call
 // in the per-ray or per-pixel loop. No ISA requirement for the baseline.
 #if (defined(__x86_64__) || defined(__i386__)) && defined(__GNUC__)
@@ -60,8 +79,8 @@ int pupil_avx2(void) {
 }
 
 #define ROW_PARAMS const float *bg,const float *fg,float *out,int w,int h,int y, \
-    int bw,int fw,int post,const Ray *rays,int count,double clip
-#define ROW_ARGS bg,fg,out,w,h,y,bw,fw,post,rays,count,clip
+    int bw,int fw,int post,const Ray *rays,int count,double clip,Layer layer
+#define ROW_ARGS bg,fg,out,w,h,y,bw,fw,post,rays,count,clip,layer
 
 static inline __attribute__((always_inline)) int render_row(ROW_PARAMS) {
     int empty=0;
@@ -87,6 +106,20 @@ static inline __attribute__((always_inline)) int render_row(ROW_PARAMS) {
         hits[end]--;
         const float *b=bg+(y+r->back.dy)*bw;
         const float *f=fg+(y+r->front.dy)*fw;
+        if(layer.alpha) {
+            int row=y+r->front.dy;
+            int lo=layer.bounds[2*row]-r->front.dx;
+            int hi=layer.bounds[2*row+1]-r->front.dx;
+            if(hi<=start||lo>=end||lo>=hi) {
+                span(out,b,bw,r->back,start,end);
+            } else {
+                int l=larger(lo,start),rt=smaller(hi,end);
+                span(out,b,bw,r->back,start,l);
+                layered_span(out,b,f,layer.alpha+row*fw,bw,r,l,rt);
+                span(out,b,bw,r->back,rt,end);
+            }
+            continue;
+        }
         int l=r->left,rt=l+post;
         span(out,b,bw,r->back,start,smaller(end,l));
         span(out,f,fw,r->front,larger(start,l+1),smaller(end,rt));
@@ -116,13 +149,14 @@ static int wide(ROW_PARAMS) {
 
 // Each row of the ray table contains pupil x,y and signed image offsets
 // (far x,y, near x,y). The Python binding supplies contiguous planar buffers.
-int pupil_plane(const float *bg,const float *fg,float *dst,int w,int h,int pad,
+int pupil_integrate(const float *bg,const float *fg,float *dst,int w,int h,int pad,
           int post,double center,double backshift,const double *data,
-          int count,double clip,int threads,int vectorize) {
+          int count,double clip,int threads,int vectorize,const float *alpha) {
     if(w<1||w>8192||h<1||h>8192||pad<2||pad>1024||post<2||post>8192||
        !(center>=-w&&center<=2*w)||!(fabs(backshift)<pad)||
        !(clip>=0&&clip<=1)||count<1||count>1048576||threads<1||threads>64)
         return 1;
+    if(alpha && post+3!=w+2*pad)return 1;
     Ray *rays=malloc(sizeof(Ray)*count);
     if(!rays)return 2;
     for(int i=0;i<count;i++) {
@@ -132,12 +166,33 @@ int pupil_plane(const float *bg,const float *fg,float *dst,int w,int h,int pad,
             free(rays);
             return 3;
         }
-        double left=center-.5*post-a[4];
+        double left=alpha?center-.5*w-a[4]:center-.5*post-a[4];
+        if(alpha && !(fabs(left)<pad-1)) {
+            free(rays);
+            return 3;
+        }
         int l=(int)floor(left+.5);
         rays[i]=(Ray){a[0],a[1],shift(pad+backshift+a[2],pad+a[3]),
-                      shift(1-left,pad+a[5]),l,l-left+.5};
+                      shift((alpha?pad:1)-left,pad+a[5]),l,l-left+.5};
     }
     int bw=w+2*pad,fw=post+3,empty=0;
+    Layer layer={alpha,NULL};
+    if(alpha) {
+        int rows=h+2*pad;
+        layer.bounds=malloc(2*rows*sizeof(int));
+        if(!layer.bounds) {free(rays);return 2;}
+        for(int j=0;j<rows-1;j++) {
+            int lo=bw,hi=0;
+            for(int x=0;x<bw;x++) {
+                if(alpha[j*bw+x]>0||alpha[(j+1)*bw+x]>0) {
+                    lo=smaller(x-1,lo);
+                    hi=x+1;
+                }
+            }
+            layer.bounds[2*j]=lo;
+            layer.bounds[2*j+1]=hi;
+        }
+    }
     int (*scan)(ROW_PARAMS)=baseline;
 #if HAS_X86_TARGET
     if(vectorize && pupil_avx2())scan=wide;
@@ -150,5 +205,6 @@ int pupil_plane(const float *bg,const float *fg,float *dst,int w,int h,int pad,
         empty|=scan(ROW_ARGS);
     }
     free(rays);
+    free(layer.bounds);
     return empty?4:0;
 }

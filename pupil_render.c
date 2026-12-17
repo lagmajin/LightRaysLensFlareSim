@@ -43,10 +43,74 @@ static inline void edge_pixel(float *out,int x,const float *bg,const float *fg,
            +(1.f-alpha)*sample(bg,x+r->back.dx,bw,r->back);
 }
 
+// Half-open ranges of bilinear sample origins (not source texels).
+// A pair of rows is read by every vertical bilinear interpolation.
+typedef struct {
+    int *offset;
+    int *pair;
+} Runs;
+
+static int build_runs(Runs *run,const float *image,int width,int rows) {
+    run->offset=malloc(rows*sizeof(int));
+    // Each new interval needs an inactive gap of at least eight origins.
+    run->pair=malloc((size_t)rows*(width/8+1)*2*sizeof(int));
+    if(!run->offset || !run->pair)return 0;
+    int n=0;
+    for(int y=0;y<rows-1;y++) {
+        int last=-100;
+        const float *a=image+y*width;
+        run->offset[y]=n;
+        for(int x=0;x<width-1;x++) {
+            if(a[x]!=0||a[x+1]!=0||a[x+width]!=0||a[x+width+1]!=0) {
+                if(x-last>8) {
+                    run->pair[n++]=x;
+                    run->pair[n++]=x+1;
+                } else run->pair[n-1]=x+1;
+                last=x;
+            }
+        }
+    }
+    run->offset[rows-1]=n;
+    return 1;
+}
+
+static void release_runs(Runs run) {
+    free(run.offset);
+    free(run.pair);
+}
+
 typedef struct {
     const float *alpha;
     int *bounds;
+    Runs back,front;
 } Layer;
+
+static inline __attribute__((always_inline)) void sparse_spans(
+        float *restrict out,const float *b,const float *f,const float *a,
+        int stride,const Ray *r,int start,int end,int y,const Layer *layer) {
+    int row=y+r->back.dy;
+    const Runs *run=&layer->back;
+    const Shift back=r->back,front=r->front;
+    b+=back.dx;
+    a+=front.dx;
+    for(int i=run->offset[row];i<run->offset[row+1];i+=2) {
+        int lo=larger(start,run->pair[i]-back.dx);
+        int hi=smaller(end,run->pair[i+1]-back.dx);
+        #pragma omp simd
+        for(int x=lo;x<hi;x++) {
+            float bg=sample(b,x,stride,back);
+            float alpha=sample(a,x,stride,front);
+            out[x]+=(1.f-alpha)*bg;
+        }
+    }
+    run=&layer->front;
+    row=y+r->front.dy;
+    for(int i=run->offset[row];i<run->offset[row+1];i+=2) {
+        int lo=larger(start,run->pair[i]-front.dx);
+        int hi=smaller(end,run->pair[i+1]-front.dx);
+        span(out,f,stride,front,lo,hi);
+    }
+}
 
 // Premultiplied colour and coverage are interpolated at the SAME pupil point.
 // Multiplying separately blurred layers would leak light through silhouettes.
@@ -112,6 +176,10 @@ static inline __attribute__((always_inline)) int render_row(ROW_PARAMS) {
         const float *f=fg+(y+r->front.dy)*fw;
         if(layer.alpha) {
             int row=y+r->front.dy;
+            if(layer.back.offset) {
+                sparse_spans(out,b,f,layer.alpha+row*fw,bw,r,start,end,y,&layer);
+                continue;
+            }
             int lo=layer.bounds[2*row]-r->front.dx;
             int hi=layer.bounds[2*row+1]-r->front.dx;
             if(hi<=start||lo>=end||lo>=hi) {
@@ -180,8 +248,17 @@ int pupil_integrate(const float *bg,const float *fg,float *dst,int w,int h,int p
                       shift((alpha?pad:1)-left,pad+a[5]),l,l-left+.5};
     }
     int bw=w+2*pad,fw=post+3,empty=0;
-    Layer layer={alpha,NULL};
-    if(alpha) {
+    Layer layer={.alpha=alpha};
+    // Bit 0 selects AVX2 where available. Bit 1 enables exact sparse traversal.
+    if(alpha && (vectorize&2)) {
+        if(!build_runs(&layer.back,bg,bw,h+2*pad)||
+           !build_runs(&layer.front,fg,fw,h+2*pad)) {
+            release_runs(layer.back);
+            release_runs(layer.front);
+            free(rays);
+            return 2;
+        }
+    } else if(alpha) {
         int rows=h+2*pad;
         layer.bounds=malloc(2*rows*sizeof(int));
         if(!layer.bounds) {free(rays);return 2;}
@@ -199,7 +276,7 @@ int pupil_integrate(const float *bg,const float *fg,float *dst,int w,int h,int p
     }
     int (*scan)(ROW_PARAMS)=baseline;
 #if HAS_X86_TARGET
-    if(vectorize && pupil_avx2())scan=wide;
+    if((vectorize&1) && pupil_avx2())scan=wide;
 #else
     (void)vectorize;
 #endif
@@ -210,5 +287,7 @@ int pupil_integrate(const float *bg,const float *fg,float *dst,int w,int h,int p
     }
     free(rays);
     free(layer.bounds);
+    release_runs(layer.back);
+    release_runs(layer.front);
     return empty?4:0;
 }

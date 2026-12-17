@@ -102,6 +102,30 @@ class RenderTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             RayScene.layered(self.bg,rgba,50)
 
+    def test_sparse_exact_support_and_split(self):
+        rng=np.random.default_rng(121)
+        rgba=rng.random((*self.bg.shape[:2],4),dtype=np.float32)
+        rgba[:,:,:3]*=(rng.random(rgba.shape[:2])<.02)[:,:,None]
+        bg=self.bg*(rng.random(self.bg.shape)<.01)
+        scene=RayScene.layered(bg,rgba,50)
+        low,high=scene.split(.3)
+        for c in (2.,17.25,32.):
+            args=(.65,c,Prescription(680.,210.,.21),177)
+            full=scene.linear(*args)
+            sparse=scene.linear(*args,sparse=True)
+            split=low.linear(*args)+high.linear(*args,sparse=True)
+            np.testing.assert_allclose(full,sparse,atol=1e-6)
+            np.testing.assert_allclose(full,split,atol=1e-6)
+            self.assertIs(low.alpha,high.alpha)
+        with self.assertRaises(ValueError):
+            self.scene.split(1)
+        with self.assertRaises(ValueError):
+            scene.split(-1)
+
+    def test_sparse_empty(self):
+        zeros=RayScene.layered(self.bg*0,np.zeros((*self.bg.shape[:2],4),'f'),50)
+        self.assertFalse(zeros.linear(.8,17.,sparse=True).any())
+
     def test_bad_inputs(self):
         for x in (np.nan,500.,-500.):
             with self.assertRaises(ValueError):

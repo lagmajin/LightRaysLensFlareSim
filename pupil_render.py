@@ -1,5 +1,6 @@
 """Native integrator for arbitrary ray offsets from pupil_rays."""
 import ctypes as ct
+from copy import copy
 from functools import lru_cache
 from pathlib import Path
 
@@ -40,7 +41,18 @@ class RayScene:
         scene.alpha=alpha
         return scene
 
-    def integrate(self,table,center,clip=.62,threads=3,vectorize=True):
+    def split(self,threshold):
+        """Split linear premultiplied radiance. Both passes keep the full occluder."""
+        if self.alpha is None or not 0<threshold<np.inf:
+            raise ValueError('Expected an RGBA scene and positive radiance threshold')
+        low,high=copy(self),copy(self)
+        low.bg=np.minimum(self.bg,np.float32(threshold))
+        low.fg=np.minimum(self.fg,np.float32(threshold))
+        high.bg=self.bg-low.bg
+        high.fg=self.fg-low.fg
+        return low,high
+
+    def integrate(self,table,center,clip=.62,threads=3,vectorize=True,sparse=False):
         rays=np.ascontiguousarray(table,'d')
         if rays.ndim==2:
             rays=rays[None,:,:]
@@ -49,20 +61,23 @@ class RayScene:
             raise ValueError('Expected a shared table or RGB tables of six coordinates per ray')
         h,w=self.bg.shape[1]-2*self.pad,self.bg.shape[2]-2*self.pad
         out=np.empty((3,h,w),'f')
+        if sparse and self.alpha is None:
+            raise ValueError('Sparse traversal expects an RGBA foreground')
+        flags=int(bool(vectorize))+2*int(bool(sparse))
         alpha=self.alpha.ctypes.data if self.alpha is not None else None
         for c in range(3):
             table_c=rays[c if len(rays)==3 else 0]
             code=_plane()(self.bg[c].ctypes.data,self.fg[c].ctypes.data,out[c].ctypes.data,
                           w,h,self.pad,self.fg.shape[2]-3,center,-(center-w/2)*NEAR/FAR,
-                          table_c.ctypes.data,len(table_c),clip,threads,int(vectorize),alpha)
+                          table_c.ctypes.data,len(table_c),clip,threads,flags,alpha)
             if code:
                 raise ValueError(f'Invalid ray geometry or empty pupil ({code})')
         return out.transpose(1,2,0).copy()
 
     def linear(self,focus,center,lens=Prescription(),count=2048,blades=0,rotation=12.,
-               fstop=1.2,clip=.62,threads=3,vectorize=True):
+               fstop=1.2,clip=.62,threads=3,vectorize=True,sparse=False):
         points=pupil(count,blades,rotation)
         channels=(0,1,2) if lens.axial else (1,)
         rays=np.stack([np.column_stack((points,*lens.rays(points,focus,fstop,c)))
                        for c in channels])
-        return self.integrate(rays,center,clip,threads,vectorize)
+        return self.integrate(rays,center,clip,threads,vectorize,sparse)

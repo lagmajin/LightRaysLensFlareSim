@@ -63,7 +63,7 @@ def summary(rows):
         peak=max(range(len(series)),key=lambda i:series[i]['maximum'])
         result[name]={k:np.mean([s[k] for s in series if s[k] is not None])
                       for k in ('ms','mae','over2','delta')}
-        result[name].update(peak_frame=peak,maximum=series[peak]['maximum'])
+        result[name].update(peak_frame=rows[peak].get('frame',peak),maximum=series[peak]['maximum'])
     return result
 
 

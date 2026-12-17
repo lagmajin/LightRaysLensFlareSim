@@ -53,12 +53,16 @@ typedef struct {
 static inline __attribute__((always_inline)) void layered_span(
         float *restrict out,const float *b,const float *f,const float *a,
         int stride,const Ray *r,int start,int end) {
+    const Shift front=r->front,back=r->back;
+    a+=front.dx;
+    f+=front.dx;
+    b+=back.dx;
     #pragma omp simd
     for(int x=start;x<end;x++) {
-        int k=x+r->front.dx;
-        float alpha=sample(a,k,stride,r->front);
-        float back=sample(b,x+r->back.dx,stride,r->back);
-        out[x]+=sample(f,k,stride,r->front)+(1-alpha)*back;
+        float alpha=sample(a,x,stride,front);
+        float bg_value=sample(b,x,stride,back);
+        float fg_value=sample(f,x,stride,front);
+        out[x]+=fg_value+(1.f-alpha)*bg_value;
     }
 }
 

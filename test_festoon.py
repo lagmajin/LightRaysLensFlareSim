@@ -65,3 +65,16 @@ class LampTests(unittest.TestCase):
         self.assertEqual(values,[None,0.]*10)
         rows[-2]['T0.4']['maximum']=5
         self.assertEqual(summary(rows)['T0.4']['peak_frame'],148)
+
+    def test_dense_comparison_budgets(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        import benchmark_festoon as bench
+        with patch.object(bench,'setup'),patch.object(bench,'Sampling') as sampler, \
+                patch.object(bench,'display',return_value=np.zeros((1,1,3),np.uint8)):
+            row=next(bench.measure(Path('.'),0,dense=True))
+            self.assertEqual([c.args[1:] for c in sampler.call_args_list],
+                             [(65536,),(4096,),(16384,),(16384,1024),(65536,1024)])
+            self.assertIn('bright65536',row)
+            with self.assertRaises(ValueError):
+                next(bench.measure(Path('.'),0,dense=True,sweep=True))

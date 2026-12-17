@@ -1,4 +1,4 @@
-"""Compare split and uniform pupil sampling with the 16384-ray cinematic shots."""
+"""Compare split and uniform pupil sampling on the cinematic shots."""
 import argparse
 import json
 from pathlib import Path
@@ -20,7 +20,7 @@ SHOTS=[
 
 def timeline(frames,sweep):
     if frames<2 or (sweep and frames!=150):
-        raise ValueError('Threshold sweep requires the original 150-frame timeline')
+        raise ValueError('Pair sampling requires the original 150-frame timeline')
     if sweep:
         # Adjacent pairs from the two focus holds and the transition.
         return [j for start in (0,20,36,52,68,84,100,116,132,148)
@@ -28,13 +28,18 @@ def timeline(frames,sweep):
     return range(frames)
 
 
-def measure(folder,index,frames=150,sweep=False):
-    selected=timeline(frames,sweep)
+def measure(folder,index,frames=150,sweep=False,dense=False):
+    if sweep and dense:
+        raise ValueError('Choose one pair study')
+    selected=timeline(frames,sweep or dense)
     cv.setNumThreads(1)
     name,lens,blades,stop,clip,reverse=SHOTS[index]
     scene=setup(folder/(name+'_2k.hdr'))
-    models={'reference':Sampling(scene,16384)}
-    if sweep:
+    models={'reference':Sampling(scene,65536 if dense else 16384)}
+    if dense:
+        models.update(uniform4096=Sampling(scene,4096),uniform16384=Sampling(scene,16384),
+                      split1024=Sampling(scene,16384,1024),bright65536=Sampling(scene,65536,1024))
+    elif sweep:
         for threshold in (.1,.4,1.6,6.4):
             models[f'T{threshold}']=Sampling(scene,16384,1024,threshold)
     else:
@@ -72,7 +77,9 @@ if __name__=='__main__':
     parser.add_argument('folder',type=Path)
     parser.add_argument('--shot',type=int,choices=range(3),required=True)
     parser.add_argument('--frames',type=int,default=150)
-    parser.add_argument('--sweep',action='store_true',help='Compare four thresholds on ten frame pairs')
+    group=parser.add_mutually_exclusive_group()
+    group.add_argument('--dense',action='store_true',help='Check ten frame pairs against 65536 rays')
+    group.add_argument('--sweep',action='store_true',help='Compare four thresholds on ten frame pairs')
     args=parser.parse_args()
-    for row in measure(args.folder,args.shot,args.frames,args.sweep):
+    for row in measure(args.folder,args.shot,args.frames,args.sweep,args.dense):
         print(json.dumps(row),flush=True)

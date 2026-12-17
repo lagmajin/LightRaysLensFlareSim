@@ -163,3 +163,14 @@ python rack_focus.py .artifacts/hdri/zwinger_night_2k.hdr rack.mp4 --fstop 1.2 -
 ```
 
 手前の柱から宮殿の照明へ5秒でピントを送る。[Bokeh研究ノート](docs/bokeh.md)に円形・多角形絞り、画面端の猫の目、遮蔽の扱いと分割数の比較をまとめた。
+
+### 収差を含む前ボケと後ボケ
+
+```sh
+make native
+python festoon.py .artifacts/hdri/vignaioli_night_2k.hdr lamps.mp4 --rays 4096
+python rack_focus.py .artifacts/hdri/zwinger_night_2k.hdr rim.mp4 --spherical -850 --axial 90
+python bokeh_chart.py chart.png
+```
+
+[収差の研究ノート](docs/bokeh.md)に球面収差、軸上色収差、玉ねぎボケのパラメータと波動光学との比較をまとめた。[電球の作例](festoon.py)は手前に半透明のガラス、奥に実写の夜景HDRを置く。チャートは Pillow と Noto Sans CJK、波動光学の検算は SciPy を追加で使う。

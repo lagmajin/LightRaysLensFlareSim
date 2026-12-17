@@ -22,3 +22,19 @@ class LampTests(unittest.TestCase):
         self.assertTrue(np.all(np.diff(d)>=0))
         self.assertTrue(np.all(np.diff(x)<0))
         self.assertLess(np.abs(x-W/2).max()+64,MARGIN)
+
+    def test_low_and_high_budget(self):
+        from unittest.mock import Mock
+        from festoon import Sampling
+        low,high=Mock(),Mock()
+        low.linear.return_value=.8
+        high.linear.return_value=1.2
+        scene=Mock()
+        scene.split.return_value=(low,high)
+        renderer=Sampling(scene,4096,512,.4)
+        self.assertEqual(renderer.linear(NEAR,300,None),2.)
+        scene.split.assert_called_once_with(.4)
+        self.assertEqual(low.linear.call_args.args[3],512)
+        self.assertTrue(high.linear.call_args.kwargs['sparse'])
+        with self.assertRaises(ValueError):
+            Sampling(scene,512,1024)

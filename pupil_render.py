@@ -52,7 +52,7 @@ class RayScene:
         high.fg=self.fg-low.fg
         return low,high
 
-    def integrate(self,table,center,clip=.62,threads=3,vectorize=True,sparse=False):
+    def integrate(self,table,center,clip=.62,threads=3,vectorize=True,sparse=False,vignette=False):
         rays=np.ascontiguousarray(table,'d')
         if rays.ndim==2:
             rays=rays[None,:,:]
@@ -63,7 +63,7 @@ class RayScene:
         out=np.empty((3,h,w),'f')
         if sparse and self.alpha is None:
             raise ValueError('Sparse traversal expects an RGBA foreground')
-        flags=int(bool(vectorize))+2*int(bool(sparse))
+        flags=int(bool(vectorize))+2*int(bool(sparse))+4*int(bool(vignette))
         alpha=self.alpha.ctypes.data if self.alpha is not None else None
         for c in range(3):
             table_c=rays[c if len(rays)==3 else 0]
@@ -75,9 +75,9 @@ class RayScene:
         return out.transpose(1,2,0).copy()
 
     def linear(self,focus,center,lens=Prescription(),count=2048,blades=0,rotation=12.,
-               fstop=1.2,clip=.62,threads=3,vectorize=True,sparse=False):
+               fstop=1.2,clip=.62,threads=3,vectorize=True,sparse=False,vignette=False):
         points=pupil(count,blades,rotation)
         channels=(0,1,2) if lens.axial else (1,)
         rays=np.stack([np.column_stack((points,*lens.rays(points,focus,fstop,c)))
                        for c in channels])
-        return self.integrate(rays,center,clip,threads,vectorize,sparse)
+        return self.integrate(rays,center,clip,threads,vectorize,sparse,vignette)

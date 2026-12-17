@@ -117,8 +117,8 @@ class Sampling:
         else:
             self.high=scene
 
-    def linear(self,focus,x,lens,blades=0,fstop=1.2,clip=.62,threads=3):
-        kwargs=dict(blades=blades,fstop=fstop,clip=clip,threads=threads)
+    def linear(self,focus,x,lens,blades=0,fstop=1.2,clip=.62,threads=3,vignette=False):
+        kwargs=dict(blades=blades,fstop=fstop,clip=clip,threads=threads,vignette=vignette)
         if self.base_rays is None:
             return self.high.linear(focus,x,lens,self.count,**kwargs)
         low=self.low.linear(focus,x,lens,self.base_rays,**kwargs)
@@ -126,7 +126,7 @@ class Sampling:
         return low+high
 
 
-def render(source,output,lens,count,blades,fstop,clip,reverse=False,base_rays=None,threshold=.4):
+def render(source,output,lens,count,blades,fstop,clip,reverse=False,base_rays=None,threshold=.4,vignette=False):
     cv.setNumThreads(1)
     sampling=Sampling(setup(source),count,base_rays,threshold)
     cmd=['ffmpeg','-loglevel','error','-n','-f','rawvideo','-pix_fmt','bgr24',
@@ -136,7 +136,7 @@ def render(source,output,lens,count,blades,fstop,clip,reverse=False,base_rays=No
         for i in range(150):
             focus,_=pose((149-i if reverse else i)/149)
             _,x=pose(i/149)
-            image=sampling.linear(focus,x,lens,blades,fstop,clip)
+            image=sampling.linear(focus,x,lens,blades,fstop,clip,vignette=vignette)
             writer.stdin.write(display(image))
     if writer.returncode:
         raise RuntimeError('Encoding failed')
@@ -157,6 +157,7 @@ if __name__=='__main__':
     parser.add_argument('--reverse',action='store_true',help='Focus from background to foreground')
     parser.add_argument('--base-rays',type=int,help='Lower sampling rate for the dim layer')
     parser.add_argument('--threshold',type=float,default=.4,help='Split level in exposed linear RGB')
+    parser.add_argument('--vignette',action='store_true',help='Preserve light loss from mechanical clipping')
     args=parser.parse_args()
     if not (16<=args.rays<=1048576 and args.blades in (0,*range(3,33))
             and 1<=args.fstop<=32 and 0<=args.clip<=1):
@@ -164,4 +165,4 @@ if __name__=='__main__':
     if args.base_rays is not None and not (16<=args.base_rays<=args.rays and 0<args.threshold<np.inf):
         parser.error('Invalid split threshold or base ray count')
     model=Prescription(args.spherical,args.axial,args.ripple,args.rings)
-    render(args.source,args.output,model,args.rays,args.blades,args.fstop,args.clip,args.reverse,args.base_rays,args.threshold)
+    render(args.source,args.output,model,args.rays,args.blades,args.fstop,args.clip,args.reverse,args.base_rays,args.threshold,args.vignette)

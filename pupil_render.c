@@ -83,6 +83,7 @@ typedef struct {
     const float *alpha;
     int *bounds;
     Runs back,front;
+    int vignette;
 } Layer;
 
 static inline __attribute__((always_inline)) void sparse_spans(
@@ -170,8 +171,10 @@ static inline __attribute__((always_inline)) int render_row(ROW_PARAMS) {
             if(hi<w-1)end=(int)floor(hi)+1;
             if(start>=end)continue;
         }
-        hits[start]++;
-        hits[end]--;
+        if(!layer.vignette) {
+            hits[start]++;
+            hits[end]--;
+        }
         const float *b=bg+(y+r->back.dy)*bw;
         const float *f=fg+(y+r->front.dy)*fw;
         if(layer.alpha) {
@@ -198,6 +201,10 @@ static inline __attribute__((always_inline)) int render_row(ROW_PARAMS) {
         span(out,b,bw,r->back,larger(start,rt+1),end);
         if(start<=l&&l<end)edge_pixel(out,l,b,f,bw,fw,r,r->edge);
         if(start<=rt&&rt<end)edge_pixel(out,rt,b,f,bw,fw,r,1.f-r->edge);
+    }
+    if(layer.vignette) {
+        for(int x=0;x<w;x++)out[x]/=count;
+        return 0;
     }
     int n=0;
     for(int x=0;x<w;x++){
@@ -248,7 +255,8 @@ int pupil_integrate(const float *bg,const float *fg,float *dst,int w,int h,int p
                       shift((alpha?pad:1)-left,pad+a[5]),l,l-left+.5};
     }
     int bw=w+2*pad,fw=post+3,empty=0;
-    Layer layer={.alpha=alpha};
+    // Bit 2 counts blocked rays as zero radiance.
+    Layer layer={.alpha=alpha,.vignette=vectorize&4};
     // Bit 0 selects AVX2 where available. Bit 1 enables exact sparse traversal.
     if(alpha && (vectorize&2)) {
         if(!build_runs(&layer.back,bg,bw,h+2*pad)||

@@ -35,6 +35,20 @@ def reference(bg,fg,pad,center,table,clip):
 
 @unittest.skipUnless(Path(__file__).with_name('pupil_native.so').exists(),'make pupil_native.so')
 class RenderTests(unittest.TestCase):
+    def test_mechanical_vignetting(self):
+        scene=RayScene.layered(np.ones_like(self.bg),np.zeros((120,135,4),'f'),50)
+        y,x=np.mgrid[:20,:35]
+        points=pupil(4096)
+        area=sum(((2*x+1-35)/35-u)**2+((2*y+1-20)/35-v)**2<=1.12**2
+                 for u,v in points)/len(points)
+        self.assertEqual(area[10,17],1)
+        self.assertLess(area[0,0],.5)
+        for sparse in (True,False):
+            actual=scene.linear(.7,17.5,count=len(points),clip=1,sparse=sparse,vignette=True)
+            np.testing.assert_allclose(actual[:,:,1],area,atol=1e-6)
+            compensated=scene.linear(.7,17.5,count=len(points),clip=1,sparse=sparse)
+            np.testing.assert_allclose(compensated,1,atol=1e-6)
+
     def setUp(self):
         rng=np.random.default_rng(222)
         self.bg=rng.random((120,135,3),dtype=np.float32)

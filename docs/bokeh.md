@@ -242,3 +242,25 @@ clip = 1 の隅では理論通過率が38.85%、サンプリング重心は15.20
 |水辺|明暗分割|1,358|1,378|0.986倍|
 
 通常は AVX2 を優先し、非対応環境では汎用経路に戻る。GCC の x86 ビルドで AVX-512F 対応機を使う場合は `LUMA_EXPERIMENTAL_AVX512=1` で実験できる。明暗分割では処理範囲が短く不連続になり、今回の測定で512ビット化の利点は見られなかった。差の原因を特定するにはハードウェアカウンター等による検証が必要。
+
+## 15秒版と拡大比較の再現
+
+上の広場、宮殿、水辺を順に detail1.mp4、detail2.mp4、detail3.mp4 とし、同じ設定で収差だけをゼロにしたクリップを ideal1.mp4、ideal2.mp4、ideal3.mp4 とする。次の例は作業用フォルダを引数 D に指定してリポジトリ直下から実行する。[拡大比較](../bokeh_review.py)には Pillow と Noto Sans CJK が必要。
+
+```sh
+python bokeh_review.py "$D" "$D/BokehReview.png"
+(
+  cd "$D" || exit 1
+  for kind in detail ideal; do
+    for i in 1 2 3; do echo "file '$kind$i.mp4'"; done > "$kind-list.txt"
+  done
+  ffmpeg -n -f concat -safe 0 -i detail-list.txt -c copy -movflags +faststart BokehCinema.mp4
+  ffmpeg -n -f concat -safe 0 -i ideal-list.txt -f concat -safe 0 -i detail-list.txt \
+    -filter_complex '[0:v][1:v]hstack' -threads 3 -crf 12 -pix_fmt yuv420p \
+    -movflags +faststart BokehCinemaAB.mp4
+)
+```
+
+0〜5秒は広場の同心円、5〜10秒は宮殿の六角形の輪郭、10〜15秒は水辺の手前の光の色づきに注目。比較動画は左が収差なし、右が収差あり。拡大図は左右で同じフレーム・同じ座標の330×156画素を2倍に表示した。
+
+今回の動画は両方とも全450枚の表示時刻が i/30 秒と1マイクロ秒未満の差で一致。本編はデコードした全画素が各クリップと一致した。カットをまたがない447組の隣接フレームで完全な重複はなかった。左右比較は再圧縮によって元クリップとの平均絶対差がカット・左右別に0.31〜0.41階調生じたため、微小なサンプリング差の測定には圧縮前のRGBを使う。

@@ -174,3 +174,12 @@ python bokeh_chart.py chart.png
 ```
 
 [収差の研究ノート](docs/bokeh.md)に球面収差、軸上色収差、玉ねぎボケのパラメータと波動光学との比較をまとめた。[電球の作例](festoon.py)は手前に半透明のガラス、奥に実写の夜景HDRを置く。チャートは Pillow と Noto Sans CJK、波動光学の検算は SciPy を追加で使う。
+
+電球の作例で点光源の輪郭を保ちつつ試写を速くするには、次のように明暗でサンプル数を分ける。
+
+```sh
+python festoon.py .artifacts/hdri/vignaioli_night_2k.hdr preview.mp4 \
+  --rays 16384 --base-rays 1024 --threshold .4 --threads 3
+```
+
+`--base-rays` を外すと全域で同じ光線数を使う。口径食で遮られた分だけ光量も落とす場合は `--vignette` を付ける。[全450枚での検証](docs/bokeh.md#明暗分割の実測)と[65,536光線での再検証](docs/bokeh.md#明部の光線数を変えた再検証)を参照。
